@@ -347,45 +347,52 @@ def get_webhook_alerts():
     return [dict(alert) for alert in alerts]
 
 @app.get("/reports/projects")
-def get_project_reports():
+def get_project_reports(start_date: str = None, end_date: str = None):
+    date_filter = ""
+    params = {}
+    if start_date:
+        date_filter += " AND i.due_date >= :start_date"
+        params["start_date"] = start_date
+    if end_date:
+        date_filter += " AND i.due_date <= :end_date"
+        params["end_date"] = end_date
 
-    with engine.connect() as connection:
-
-        result = connection.execute(
-            text("""
-                WITH invoice_metrics AS (
-                    SELECT
-                        project_id,
-                        COUNT(*) AS invoice_count,
-                        COALESCE(SUM(amount), 0) AS total_invoiced,
-                        COALESCE(SUM(amount_paid), 0) AS total_paid,
-                        COALESCE(
-                            SUM(amount - amount_paid), 0
-                        ) AS outstanding_balance
-                    FROM invoices
-                    GROUP BY project_id
-                )
-
-                SELECT
-                    p.project_id,
-                    p.project_name,
-                    p.status,
-                    p.contract_value,
-                    COALESCE(im.invoice_count, 0) AS invoice_count,
-                    COALESCE(im.total_invoiced, 0) AS total_invoiced,
-                    COALESCE(im.total_paid, 0) AS total_paid,
-                    COALESCE(im.outstanding_balance, 0)
-                        AS outstanding_balance
-
-                FROM projects p
-
-                LEFT JOIN invoice_metrics im
-                    ON p.project_id = im.project_id
-
-                ORDER BY p.project_id;
-            """)
+    query = text(f"""
+        WITH invoice_metrics AS (
+            SELECT
+                project_id,
+                COUNT(*) AS invoice_count,
+                COALESCE(SUM(amount), 0) AS total_invoiced,
+                COALESCE(SUM(amount_paid), 0) AS total_paid,
+                COALESCE(
+                    SUM(amount - amount_paid), 0
+                ) AS outstanding_balance
+            FROM invoices i
+            WHERE 1=1 {date_filter}
+            GROUP BY project_id
         )
 
+        SELECT
+            p.project_id,
+            p.project_name,
+            p.status,
+            p.contract_value,
+            COALESCE(im.invoice_count, 0) AS invoice_count,
+            COALESCE(im.total_invoiced, 0) AS total_invoiced,
+            COALESCE(im.total_paid, 0) AS total_paid,
+            COALESCE(im.outstanding_balance, 0)
+                AS outstanding_balance
+
+        FROM projects p
+
+        LEFT JOIN invoice_metrics im
+            ON p.project_id = im.project_id
+
+        ORDER BY p.project_id;
+    """)
+
+    with engine.connect() as connection:
+        result = connection.execute(query, params)
         reports = result.mappings().all()
 
     return [
@@ -499,8 +506,17 @@ def delete_project(project_id: int):
     }
 
 @app.get("/dashboard/summary")
-def get_dashboard_summary():
-    query = text("""
+def get_dashboard_summary(start_date: str = None, end_date: str = None):
+    date_filter = ""
+    params = {}
+    if start_date:
+        date_filter += " AND i.due_date >= :start_date"
+        params["start_date"] = start_date
+    if end_date:
+        date_filter += " AND i.due_date <= :end_date"
+        params["end_date"] = end_date
+
+    query = text(f"""
         WITH project_metrics AS (
             SELECT
                 COUNT(*) AS total_projects,
@@ -520,6 +536,7 @@ def get_dashboard_summary():
         ),
 
         invoice_metrics AS (
+
             SELECT
                 COALESCE(SUM(amount), 0)
                     AS total_invoiced,
@@ -546,7 +563,8 @@ def get_dashboard_summary():
                     ), 0
                 ) AS overdue_balance
 
-            FROM invoices
+            FROM invoices i
+            WHERE 1=1 {date_filter}
         )
 
         SELECT *
@@ -555,7 +573,7 @@ def get_dashboard_summary():
     """)
 
     with engine.connect() as connection:
-        result = connection.execute(query)
+        result = connection.execute(query, params)
         metrics = result.mappings().one()
 
     return {
@@ -572,6 +590,200 @@ def get_dashboard_summary():
         "overdue_invoice_count": metrics["overdue_invoice_count"],
         "overdue_balance": str(metrics["overdue_balance"])
     }
+
+
+@app.get("/dashboard/revenue-trend")
+def get_revenue_trend(months: int = 12):
+    query = text("""
+        WITH monthly_data AS (
+            SELECT
+                date_trunc('month', due_date) AS month,
+                COALESCE(SUM(amount), 0) AS total_invoiced,
+                COALESCE(SUM(amount_paid), 0) AS total_paid,
+                COALESCE(SUM(amount - amount_paid), 0) AS outstanding_balance
+            FROM invoices
+            WHERE due_date >= (date_trunc('month', CURRENT_DATE) - INTERVAL ':months months')
+            GROUP BY date_trunc('month', due_date)
+            ORDER BY month
+        )
+        SELECT
+            to_char(month, 'YYYY-MM') AS month,
+            total_invoiced::text,
+            total_paid::text,
+            outstanding_balance::text
+        FROM monthly_data;
+    """)
+
+    with engine.connect() as connection:
+        result = connection.execute(query, {"months": months})
+        rows = result.mappings().all()
+
+    return [
+        {
+            "month": row["month"],
+            "total_invoiced": row["total_invoiced"],
+            "total_paid": row["total_paid"],
+            "outstanding_balance": row["outstanding_balance"]
+        }
+        for row in rows
+    ]
+
+
+@app.get("/dashboard/aging")
+def get_aging_buckets():
+    query = text("""
+        SELECT
+            COALESCE(SUM(amount - amount_paid) FILTER (WHERE due_date >= CURRENT_DATE), 0) AS current_bucket,
+            COALESCE(SUM(amount - amount_paid) FILTER (WHERE due_date < CURRENT_DATE AND due_date >= CURRENT_DATE - INTERVAL '30 days'), 0) AS bucket_1_30,
+            COALESCE(SUM(amount - amount_paid) FILTER (WHERE due_date < CURRENT_DATE - INTERVAL '30 days' AND due_date >= CURRENT_DATE - INTERVAL '60 days'), 0) AS bucket_31_60,
+            COALESCE(SUM(amount - amount_paid) FILTER (WHERE due_date < CURRENT_DATE - INTERVAL '60 days' AND due_date >= CURRENT_DATE - INTERVAL '90 days'), 0) AS bucket_61_90,
+            COALESCE(SUM(amount - amount_paid) FILTER (WHERE due_date < CURRENT_DATE - INTERVAL '90 days'), 0) AS bucket_90_plus
+        FROM invoices
+        WHERE amount > amount_paid;
+    """)
+
+    with engine.connect() as connection:
+        result = connection.execute(query)
+        row = result.mappings().one()
+
+    return {
+        "current": str(row["current_bucket"]),
+        "bucket_1_30": str(row["bucket_1_30"]),
+        "bucket_31_60": str(row["bucket_31_60"]),
+        "bucket_61_90": str(row["bucket_61_90"]),
+        "bucket_90_plus": str(row["bucket_90_plus"])
+    }
+
+
+@app.get("/dashboard/payment-velocity")
+def get_payment_velocity():
+    query = text("""
+        WITH payment_data AS (
+            SELECT
+                i.project_id,
+                p.project_name,
+                AVG(pay.payment_date::date - i.due_date) AS avg_days_to_pay
+            FROM invoices i
+            JOIN projects p ON i.project_id = p.project_id
+            JOIN payments pay ON i.invoice_id = pay.invoice_id
+            WHERE i.amount_paid > 0
+            GROUP BY i.project_id, p.project_name
+        )
+        SELECT
+            project_id,
+            project_name,
+            ROUND(avg_days_to_pay)::int AS avg_days_to_pay
+        FROM payment_data
+        ORDER BY avg_days_to_pay;
+    """)
+
+    with engine.connect() as connection:
+        result = connection.execute(query)
+        rows = result.mappings().all()
+
+    overall_query = text("""
+        SELECT ROUND(AVG(pay.payment_date::date - i.due_date))::int AS overall_avg_days
+        FROM invoices i
+        JOIN payments pay ON i.invoice_id = pay.invoice_id
+        WHERE i.amount_paid > 0;
+    """)
+
+    with engine.connect() as connection:
+        overall_result = connection.execute(overall_query)
+        overall_row = overall_result.mappings().one()
+
+    return {
+        "overall_avg_days": overall_row["overall_avg_days"] or 0,
+        "by_project": [
+            {
+                "project_id": row["project_id"],
+                "project_name": row["project_name"],
+                "avg_days_to_pay": row["avg_days_to_pay"]
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.get("/dashboard/project-health")
+def get_project_health():
+    query = text("""
+        WITH project_metrics AS (
+            SELECT
+                p.project_id,
+                p.project_name,
+                p.contract_value,
+                p.status,
+                COALESCE(SUM(i.amount), 0) AS total_invoiced,
+                COALESCE(SUM(i.amount_paid), 0) AS total_paid,
+                COALESCE(SUM(i.amount - i.amount_paid), 0) AS outstanding_balance,
+                COALESCE(SUM(i.amount - i.amount_paid) FILTER (WHERE i.due_date < CURRENT_DATE AND i.amount > i.amount_paid), 0) AS overdue_balance,
+                COUNT(i.invoice_id) FILTER (WHERE i.amount > i.amount_paid) AS unpaid_count,
+                COUNT(i.invoice_id) FILTER (WHERE i.due_date < CURRENT_DATE AND i.amount > i.amount_paid) AS overdue_count
+            FROM projects p
+            LEFT JOIN invoices i ON p.project_id = i.project_id
+            GROUP BY p.project_id, p.project_name, p.contract_value, p.status
+        )
+        SELECT
+            project_id,
+            project_name,
+            status,
+            contract_value::text,
+            total_invoiced::text,
+            total_paid::text,
+            outstanding_balance::text,
+            overdue_balance::text,
+            unpaid_count,
+            overdue_count,
+            CASE
+                WHEN contract_value > 0 THEN ROUND((total_invoiced / contract_value) * 100)::int
+                ELSE 0
+            END AS invoiced_pct,
+            CASE
+                WHEN total_invoiced > 0 THEN ROUND((total_paid / total_invoiced) * 100)::int
+                ELSE 0
+            END AS paid_pct,
+            CASE
+                WHEN outstanding_balance > 0 THEN ROUND((overdue_balance / outstanding_balance) * 100)::int
+                ELSE 0
+            END AS overdue_ratio,
+            CASE
+                WHEN contract_value > 0 THEN
+                    ROUND(
+                        (total_invoiced / contract_value) * 40 +
+                        (total_paid / GREATEST(total_invoiced, 1)) * 40 +
+                        (1 - overdue_balance / GREATEST(outstanding_balance, 1)) * 20
+                    )::int
+                ELSE 0
+            END AS health_score
+        FROM project_metrics
+        ORDER BY health_score;
+    """)
+
+    with engine.connect() as connection:
+        result = connection.execute(query)
+        rows = result.mappings().all()
+
+    return [
+        {
+            "project_id": row["project_id"],
+            "project_name": row["project_name"],
+            "status": row["status"],
+            "contract_value": row["contract_value"],
+            "total_invoiced": row["total_invoiced"],
+            "total_paid": row["total_paid"],
+            "outstanding_balance": row["outstanding_balance"],
+            "overdue_balance": row["overdue_balance"],
+            "unpaid_count": row["unpaid_count"],
+            "overdue_count": row["overdue_count"],
+            "invoiced_pct": row["invoiced_pct"],
+            "paid_pct": row["paid_pct"],
+            "overdue_ratio": row["overdue_ratio"],
+            "health_score": row["health_score"]
+        }
+        for row in rows
+    ]
+
 
 @app.get("/projects")
 def get_projects():
@@ -603,25 +815,34 @@ def get_projects():
     ]
 
 @app.get("/invoices")
-def get_invoices():
-    with engine.connect() as connection:
-        result = connection.execute(
-            text("""
-                SELECT
-                    i.invoice_id,
-                    i.project_id,
-                    p.project_name,
-                    i.amount,
-                    i.due_date,
-                    i.amount_paid,
-                    i.amount - i.amount_paid AS outstanding_balance
-                FROM invoices i
-                JOIN projects p
-                    ON i.project_id = p.project_id
-                ORDER BY i.due_date;
-            """)
-        )
+def get_invoices(start_date: str = None, end_date: str = None):
+    date_filter = ""
+    params = {}
+    if start_date:
+        date_filter += " AND i.due_date >= :start_date"
+        params["start_date"] = start_date
+    if end_date:
+        date_filter += " AND i.due_date <= :end_date"
+        params["end_date"] = end_date
 
+    query = text(f"""
+        SELECT
+            i.invoice_id,
+            i.project_id,
+            p.project_name,
+            i.amount,
+            i.due_date,
+            i.amount_paid,
+            i.amount - i.amount_paid AS outstanding_balance
+        FROM invoices i
+        JOIN projects p
+            ON i.project_id = p.project_id
+        WHERE 1=1 {date_filter}
+        ORDER BY i.due_date;
+    """)
+
+    with engine.connect() as connection:
+        result = connection.execute(query, params)
         invoices = result.mappings().all()
 
     return [
@@ -670,6 +891,63 @@ def get_webhook_stats():
         "failed_events": result["failed_events"],
         "total_attempts": result["total_attempts"]
     }
+
+
+@app.get("/webhook-stream")
+async def webhook_stream():
+    """Server-Sent Events endpoint for real-time webhook updates."""
+    from fastapi.responses import StreamingResponse
+    import asyncio
+    import json
+
+    async def event_generator():
+        while True:
+            with engine.connect() as connection:
+                stats = connection.execute(
+                    text("""
+                        SELECT
+                            COUNT(*) AS total_events,
+                            COUNT(*) FILTER (WHERE status = 'pending') AS pending_events,
+                            COUNT(*) FILTER (WHERE status = 'sent') AS sent_events,
+                            COUNT(*) FILTER (WHERE status = 'failed') AS failed_events,
+                            COALESCE(SUM(attempts), 0) AS total_attempts
+                        FROM webhook_outbox;
+                    """)
+                ).mappings().one()
+
+                alerts = connection.execute(
+                    text("""
+                        SELECT alert_id, event_id, alert_type, message, created_at, acknowledged_at
+                        FROM webhook_alerts
+                        WHERE acknowledged_at IS NULL
+                        ORDER BY created_at DESC
+                        LIMIT 10;
+                    """)
+                ).mappings().all()
+
+            data = {
+                "stats": {
+                    "total_events": stats["total_events"],
+                    "pending_events": stats["pending_events"],
+                    "sent_events": stats["sent_events"],
+                    "failed_events": stats["failed_events"],
+                    "total_attempts": stats["total_attempts"]
+                },
+                "alerts": [dict(alert) for alert in alerts]
+            }
+
+            yield f"data: {json.dumps(data)}\n\n"
+            await asyncio.sleep(5)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
 
 @app.post("/invoices")
 def create_invoice(invoice: InvoiceCreate):

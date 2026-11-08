@@ -1,4 +1,21 @@
-import "./style.css";
+import {
+  renderRevenueTrendChart,
+  renderAgingChart,
+  renderPaymentVelocityChart,
+  RevenueTrendData,
+  AgingData,
+  PaymentVelocityData,
+  ProjectHealthData,
+  getHealthScoreColor,
+  getHealthScoreLabel,
+} from "./charts";
+import {
+  exportDashboardToPDF,
+  exportTableToCSV,
+  formatMoneyForExport,
+  formatCountForExport,
+  ExportTableData,
+} from "./export";
 
 interface DashboardSummary {
   project_id: number;
@@ -33,6 +50,10 @@ interface ProjectReport {
   total_invoiced: string;
   total_paid: string;
   outstanding_balance: string;
+  invoiced_pct?: number;
+  paid_pct?: number;
+  overdue_ratio?: number;
+  health_score?: number;
 }
 
 interface Payment {
@@ -69,6 +90,18 @@ interface WebhookAlert {
   acknowledged_at: string | null;
 }
 
+interface WebhookStreamData {
+  stats: WebhookStats;
+  alerts: WebhookAlert[];
+}
+
+interface DateRange {
+  start_date: string | null;
+  end_date: string | null;
+}
+
+type InvoiceFilter = "all" | "unpaid" | "overdue" | "paid";
+
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
@@ -76,6 +109,9 @@ const API_BASE_URL = (
 const API_URL = `${API_BASE_URL}/dashboard/summary`;
 
 let editingProjectId: number | null = null;
+let currentDateRange: DateRange = { start_date: null, end_date: null };
+let currentInvoiceFilter: InvoiceFilter = "all";
+let eventSource: EventSource | null = null;
 
 const cancelEditButton =
   document.querySelector<HTMLButtonElement>("#cancel-edit");
@@ -145,6 +181,30 @@ const invoiceFormStatus =
 
 const invoiceSubmitButton =
   document.querySelector<HTMLButtonElement>("#invoice-submit");
+
+// New UI elements for date filter, export, charts
+const dateRangePicker = document.querySelector<HTMLDivElement>("#date-range-picker");
+const dateStartInput = document.querySelector<HTMLInputElement>("#date-start");
+const dateEndInput = document.querySelector<HTMLInputElement>("#date-end");
+const datePresetSelect = document.querySelector<HTMLSelectElement>("#date-preset");
+const applyDateFilterButton = document.querySelector<HTMLButtonElement>("#apply-date-filter");
+const clearDateFilterButton = document.querySelector<HTMLButtonElement>("#clear-date-filter");
+
+const invoiceFilterButtons = {
+  all: document.querySelector<HTMLButtonElement>("#filter-all"),
+  unpaid: document.querySelector<HTMLButtonElement>("#filter-unpaid"),
+  overdue: document.querySelector<HTMLButtonElement>("#filter-overdue"),
+  paid: document.querySelector<HTMLButtonElement>("#filter-paid"),
+};
+
+const exportPdfButton = document.querySelector<HTMLButtonElement>("#export-pdf");
+const exportCsvButton = document.querySelector<HTMLButtonElement>("#export-csv");
+
+const revenueTrendCanvas = document.querySelector<HTMLCanvasElement>("#revenue-trend-chart");
+const agingCanvas = document.querySelector<HTMLCanvasElement>("#aging-chart");
+const paymentVelocityCanvas = document.querySelector<HTMLCanvasElement>("#payment-velocity-chart");
+
+const analyticsSection = document.querySelector<HTMLElement>("#analytics-section");
 
 const valueElements: Partial<Record<keyof DashboardSummary, HTMLElement | null>> = {
   total_projects: document.querySelector<HTMLElement>("#total-projects"),
@@ -232,8 +292,12 @@ async function getProjects(): Promise<Project[]> {
   return projects;
 }
 
-async function getProjectReports(): Promise<ProjectReport[]> {
-  const response = await fetch(`${API_BASE_URL}/reports/projects`, {
+async function getProjectReports(startDate?: string, endDate?: string): Promise<ProjectReport[]> {
+  const params = new URLSearchParams();
+  if (startDate) params.append("start_date", startDate);
+  if (endDate) params.append("end_date", endDate);
+
+  const response = await fetch(`${API_BASE_URL}/reports/projects?${params.toString()}`, {
     headers: { Accept: "application/json" },
   });
 
@@ -500,8 +564,12 @@ async function loadProjectOptions(): Promise<void> {
   }
 }
 
-async function getInvoices(): Promise<Invoice[]> {
-  const response = await fetch(`${API_BASE_URL}/invoices`, {
+async function getInvoices(startDate?: string, endDate?: string): Promise<Invoice[]> {
+  const params = new URLSearchParams();
+  if (startDate) params.append("start_date", startDate);
+  if (endDate) params.append("end_date", endDate);
+
+  const response = await fetch(`${API_BASE_URL}/invoices?${params.toString()}`, {
     headers: {
       Accept: "application/json",
     },
@@ -541,11 +609,16 @@ function renderProjectReports(reports: ProjectReport[]): void {
 
   if (reports.length === 0) {
     tableBody.innerHTML =
-      '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-500">No project reports found.</td></tr>';
+      '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">No project reports found.</td></tr>';
     return;
   }
 
-  tableBody.innerHTML = reports.map((report) => `
+  tableBody.innerHTML = reports.map((report) => {
+    const healthScore = report.health_score ?? 0;
+    const healthColor = getHealthScoreColor(healthScore);
+    const healthLabel = getHealthScoreLabel(healthScore);
+
+    return `
     <tr class="border-t border-stone-100 hover:bg-stone-50/70">
       <td class="px-4 py-3 font-medium text-slate-800">${escapeHTML(report.project_name)}</td>
       <td class="px-4 py-3 capitalize text-slate-600">${escapeHTML(report.status)}</td>
@@ -554,8 +627,16 @@ function renderProjectReports(reports: ProjectReport[]): void {
       <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">${formatMoney(report.total_invoiced)}</td>
       <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">${formatMoney(report.total_paid)}</td>
       <td class="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">${formatMoney(report.outstanding_balance)}</td>
+      <td class="px-4 py-3 text-center">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
+              style="background-color: ${healthColor}20; color: ${healthColor};">
+          <span class="size-2 rounded-full" style="background-color: ${healthColor};"></span>
+          ${healthScore} (${healthLabel})
+        </span>
+      </td>
     </tr>
-  `).join("");
+  `;
+  }).join("");
 }
 
 function renderInvoices(invoices: Invoice[]): void {
@@ -563,20 +644,41 @@ function renderInvoices(invoices: Invoice[]): void {
 
   invoicesTableBody.replaceChildren();
 
-  if (invoices.length === 0) {
+  // Apply filter
+  let filteredInvoices = invoices;
+  if (currentInvoiceFilter !== "all") {
+    filteredInvoices = invoices.filter((invoice) => {
+      const outstanding = Number(invoice.outstanding_balance);
+      const isOverdue = new Date(`${invoice.due_date}T00:00:00`) < new Date();
+      switch (currentInvoiceFilter) {
+        case "unpaid":
+          return outstanding > 0;
+        case "overdue":
+          return outstanding > 0 && isOverdue;
+        case "paid":
+          return outstanding <= 0;
+        default:
+          return true;
+      }
+    });
+  }
+
+  if (filteredInvoices.length === 0) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
 
     cell.colSpan = 7;
     cell.className = "px-4 py-6 text-center text-slate-500";
-    cell.textContent = "No invoices found.";
+    cell.textContent = currentInvoiceFilter === "all"
+      ? "No invoices found."
+      : `No ${currentInvoiceFilter} invoices found.`;
 
     row.appendChild(cell);
     invoicesTableBody.appendChild(row);
     return;
   }
 
-  for (const invoice of invoices) {
+  for (const invoice of filteredInvoices) {
     const row = document.createElement("tr");
     row.className = "border-t border-stone-100 hover:bg-stone-50/70";
 
@@ -655,7 +757,10 @@ async function loadProjectReports(): Promise<void> {
   ) as HTMLTableSectionElement | null;
 
   try {
-    const reports = await getProjectReports();
+    const reports = await getProjectReports(
+      currentDateRange.start_date,
+      currentDateRange.end_date
+    );
     renderProjectReports(reports);
   } catch (error) {
     console.error("Failed to load project reports:", error);
@@ -676,7 +781,10 @@ async function loadInvoices(): Promise<void> {
   invoicesStatus.textContent = "Loading invoices...";
 
   try {
-    const invoices = await getInvoices();
+    const invoices = await getInvoices(
+      currentDateRange.start_date,
+      currentDateRange.end_date
+    );
 
     renderInvoices(invoices);
 
@@ -1154,14 +1262,22 @@ async function loadDashboard(): Promise<void> {
   statusMessage.textContent = "Loading dashboard data…";
   kpiGrid.setAttribute("aria-busy", "true");
 
+  const params = new URLSearchParams();
+  if (currentDateRange.start_date) params.append("start_date", currentDateRange.start_date);
+  if (currentDateRange.end_date) params.append("end_date", currentDateRange.end_date);
+  const apiUrlWithParams = `${API_URL}?${params.toString()}`;
+
   try {
-    const response = await fetch(API_URL, { headers: { Accept: "application/json" } });
+    const response = await fetch(apiUrlWithParams, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`The API returned ${response.status}.`);
 
     const payload: unknown = await response.json();
     if (!isDashboardSummary(payload)) throw new Error("The API returned invalid dashboard data.");
 
     renderDashboard(payload);
+    await loadCharts();
+    await loadProjectReports();
+    await loadInvoices();
     statusMessage.textContent = `Updated just now · ${new Date().toLocaleTimeString("en-PH", {
       hour: "numeric",
       minute: "2-digit",
@@ -1177,6 +1293,48 @@ async function loadDashboard(): Promise<void> {
     refreshButton.disabled = false;
     refreshIcon.classList.remove("animate-spin");
     kpiGrid.setAttribute("aria-busy", "false");
+  }
+}
+
+async function loadCharts(): Promise<void> {
+  const params = new URLSearchParams();
+  if (currentDateRange.start_date) params.append("start_date", currentDateRange.start_date);
+  if (currentDateRange.end_date) params.append("end_date", currentDateRange.end_date);
+
+  try {
+    // Load revenue trend chart
+    const revenueResponse = await fetch(`${API_BASE_URL}/dashboard/revenue-trend?months=12`, {
+      headers: { Accept: "application/json" },
+    });
+    if (revenueResponse.ok) {
+      const revenueData: RevenueTrendData[] = await revenueResponse.json();
+      renderRevenueTrendChart("revenue-trend-chart", revenueData);
+    }
+
+    // Load aging chart
+    const agingResponse = await fetch(`${API_BASE_URL}/dashboard/aging`, {
+      headers: { Accept: "application/json" },
+    });
+    if (agingResponse.ok) {
+      const agingData: AgingData = await agingResponse.json();
+      renderAgingChart("aging-chart", agingData);
+    }
+
+    // Load payment velocity chart
+    const velocityResponse = await fetch(`${API_BASE_URL}/dashboard/payment-velocity`, {
+      headers: { Accept: "application/json" },
+    });
+    if (velocityResponse.ok) {
+      const velocityData: PaymentVelocityData = await velocityResponse.json();
+      renderPaymentVelocityChart("payment-velocity-chart", velocityData);
+    }
+
+    // Show analytics section if charts loaded
+    if (analyticsSection) {
+      analyticsSection.hidden = false;
+    }
+  } catch (error) {
+    console.error("Failed to load charts:", error);
   }
 }
 
@@ -1233,6 +1391,248 @@ refreshButton?.addEventListener("click", () => {
   void loadWebhookAlerts();
 });
 
+// Date filter handlers
+datePresetSelect?.addEventListener("change", () => {
+  const preset = datePresetSelect.value;
+  const today = new Date();
+  let startDate: Date | null = null;
+  let endDate: Date | null = today;
+
+  switch (preset) {
+    case "today":
+      startDate = today;
+      break;
+    case "week":
+      startDate = new Date(today);
+      startDate.setDate(today.getDate() - 7);
+      break;
+    case "month":
+      startDate = new Date(today);
+      startDate.setMonth(today.getMonth() - 1);
+      break;
+    case "quarter":
+      startDate = new Date(today);
+      startDate.setMonth(today.getMonth() - 3);
+      break;
+    case "year":
+      startDate = new Date(today);
+      startDate.setFullYear(today.getFullYear() - 1);
+      break;
+    case "custom":
+      // Will use custom date inputs
+      return;
+    default:
+      startDate = null;
+      endDate = null;
+  }
+
+  if (startDate && dateStartInput) {
+    dateStartInput.value = startDate.toISOString().split("T")[0];
+  }
+  if (endDate && dateEndInput) {
+    dateEndInput.value = endDate.toISOString().split("T")[0];
+  }
+
+  currentDateRange.start_date = startDate ? startDate.toISOString().split("T")[0] : null;
+  currentDateRange.end_date = endDate ? endDate.toISOString().split("T")[0] : null;
+
+  if (preset !== "custom") {
+    void loadDashboard();
+  }
+});
+
+applyDateFilterButton?.addEventListener("click", () => {
+  currentDateRange.start_date = dateStartInput?.value || null;
+  currentDateRange.end_date = dateEndInput?.value || null;
+  datePresetSelect!.value = "custom";
+  void loadDashboard();
+});
+
+clearDateFilterButton?.addEventListener("click", () => {
+  currentDateRange = { start_date: null, end_date: null };
+  if (dateStartInput) dateStartInput.value = "";
+  if (dateEndInput) dateEndInput.value = "";
+  datePresetSelect!.value = "all";
+  void loadDashboard();
+});
+
+// Invoice filter handlers
+Object.entries(invoiceFilterButtons).forEach(([filter, button]) => {
+  button?.addEventListener("click", () => {
+    currentInvoiceFilter = filter as InvoiceFilter;
+    Object.entries(invoiceFilterButtons).forEach(([f, btn]) => {
+      if (btn) {
+        btn.classList.toggle("bg-emerald-700", f === filter);
+        btn.classList.toggle("text-white", f === filter);
+        btn.classList.toggle("bg-white", f !== filter);
+        btn.classList.toggle("text-slate-700", f !== filter);
+      }
+    });
+    void loadInvoices();
+  });
+});
+
+// KPI card click handlers for drill-down
+const kpiDrillDownMap: Record<string, InvoiceFilter> = {
+  "unpaid-invoices": "unpaid",
+  "overdue-invoices": "overdue",
+  "total-paid": "paid",
+};
+
+Object.entries(kpiDrillDownMap).forEach(([elementId, filter]) => {
+  const element = document.getElementById(elementId);
+  if (element) {
+    element.style.cursor = "pointer";
+    element.title = `Click to filter invoices`;
+    element.addEventListener("click", () => {
+      currentInvoiceFilter = filter;
+      Object.entries(invoiceFilterButtons).forEach(([f, btn]) => {
+        if (btn) {
+          btn.classList.toggle("bg-emerald-700", f === filter);
+          btn.classList.toggle("text-white", f === filter);
+          btn.classList.toggle("bg-white", f !== filter);
+          btn.classList.toggle("text-slate-700", f !== filter);
+        }
+      });
+      void loadInvoices();
+      document.getElementById("invoices")?.scrollIntoView({ behavior: "smooth" });
+    });
+  }
+});
+
+// Export handlers
+exportPdfButton?.addEventListener("click", async () => {
+  if (!exportPdfButton) return;
+
+  exportPdfButton.disabled = true;
+  exportPdfButton.textContent = "Generating PDF...";
+
+  try {
+    // Collect KPI data
+    const kpiData: Record<string, string | number> = {};
+    Object.entries(valueElements).forEach(([key, element]) => {
+      if (element) {
+        kpiData[key] = element.textContent || "—";
+      }
+    });
+
+    // Collect chart canvases
+    const chartCanvases = [
+      revenueTrendCanvas,
+      agingCanvas,
+      paymentVelocityCanvas,
+    ].filter((c): c is HTMLCanvasElement => c !== null);
+
+    // Collect table data
+    const tables: Array<{ title: string; data: ExportTableData }> = [];
+
+    // Project reports table
+    const projectReportsTable = document.querySelector("#projectReportsTableBody");
+    if (projectReportsTable) {
+      const headers = [
+        "Project",
+        "Status",
+        "Contract Value",
+        "Invoices",
+        "Total Invoiced",
+        "Total Paid",
+        "Outstanding",
+        "Health Score",
+      ];
+      const rows: (string | number)[][] = [];
+      projectReportsTable.querySelectorAll("tr").forEach((row) => {
+        const cells = row.querySelectorAll("td");
+        if (cells.length >= 8) {
+          rows.push(Array.from(cells).map((c) => c.textContent?.trim() || ""));
+        }
+      });
+      if (rows.length > 0) {
+        tables.push({ title: "Project Financial Reports", data: { headers, rows } });
+      }
+    }
+
+    // Invoices table
+    const invoicesTable = document.querySelector("#invoices-table-body");
+    if (invoicesTable) {
+      const headers = [
+        "Invoice ID",
+        "Project",
+        "Amount",
+        "Due Date",
+        "Paid",
+        "Outstanding",
+      ];
+      const rows: (string | number)[][] = [];
+      invoicesTable.querySelectorAll("tr").forEach((row) => {
+        const cells = row.querySelectorAll("td");
+        if (cells.length >= 7) {
+          rows.push(Array.from(cells).slice(0, 6).map((c) => c.textContent?.trim() || ""));
+        }
+      });
+      if (rows.length > 0) {
+        tables.push({ title: "Invoices", data: { headers, rows } });
+      }
+    }
+
+    await exportDashboardToPDF(kpiData, chartCanvases, tables, "construction-dashboard-report");
+  } catch (error) {
+    console.error("PDF export failed:", error);
+    alert("Failed to generate PDF. Check console for details.");
+  } finally {
+    exportPdfButton.disabled = false;
+    exportPdfButton.textContent = "Export PDF";
+  }
+});
+
+exportCsvButton?.addEventListener("click", () => {
+  // Export invoices table to CSV
+  const invoicesTable = document.querySelector("#invoices-table-body");
+  if (invoicesTable) {
+    const headers = ["Invoice ID", "Project", "Amount", "Due Date", "Paid", "Outstanding"];
+    const rows: (string | number)[][] = [];
+    invoicesTable.querySelectorAll("tr").forEach((row) => {
+      const cells = row.querySelectorAll("td");
+      if (cells.length >= 7) {
+        rows.push(Array.from(cells).slice(0, 6).map((c) => c.textContent?.trim() || ""));
+      }
+    });
+    if (rows.length > 0) {
+      exportTableToCSV({ headers, rows }, "invoices-export");
+    } else {
+      alert("No invoice data to export.");
+    }
+  }
+});
+
+// SSE connection for real-time webhook updates
+function connectWebhookStream(): void {
+  if (eventSource) {
+    eventSource.close();
+  }
+
+  eventSource = new EventSource(`${API_BASE_URL}/webhook-stream`);
+
+  eventSource.onmessage = (event) => {
+    try {
+      const data: WebhookStreamData = JSON.parse(event.data);
+      renderWebhookStats(data.stats);
+      renderWebhookAlerts(data.alerts);
+    } catch (error) {
+      console.error("Failed to parse webhook stream data:", error);
+    }
+  };
+
+  eventSource.onerror = (error) => {
+    console.error("Webhook SSE connection error:", error);
+    // Fallback to polling after 30 seconds
+    setTimeout(() => {
+      if (eventSource?.readyState === EventSource.CLOSED) {
+        connectWebhookStream();
+      }
+    }, 30000);
+  };
+}
+
 // Initial dashboard loading
 void loadDashboard();
 void loadProjects();
@@ -1241,33 +1641,20 @@ void loadProjectOptions();
 void loadProjectReports();
 void loadWebhookStats();
 void loadWebhookAlerts();
-    // Automatically refresh webhook monitoring every 10 seconds
-let isWebhookRefreshRunning = false;
 
-setInterval(async () => {
-  if (isWebhookRefreshRunning) {
-    return;
+// Initialize SSE connection for webhook updates
+connectWebhookStream();
+
+// Initialize filter button styles
+Object.entries(invoiceFilterButtons).forEach(([filter, button]) => {
+  if (button) {
+    button.classList.toggle("bg-emerald-700", filter === "all");
+    button.classList.toggle("text-white", filter === "all");
+    button.classList.toggle("bg-white", filter !== "all");
+    button.classList.toggle("text-slate-700", filter !== "all");
   }
+});
 
-  isWebhookRefreshRunning = true;
-
-  try {
-    await Promise.all([
-      loadWebhookStats(),
-      loadWebhookAlerts(),
-    ]);
-  } finally {
-    isWebhookRefreshRunning = false;
-  }
-}, 10000);
-
-getProjects()
-  .then((projects) => {
-    console.log("Projects retrieved:", projects);
-  })
-  .catch((error) => {
-    console.error("Could not retrieve projects:", error);
-  });
 function recordPayment(invoiceId: number, amount: string) {
   return (async (): Promise<void> => {
     const paymentAmount = amount.trim();
@@ -1299,4 +1686,3 @@ function recordPayment(invoiceId: number, amount: string) {
     }
   })();
 }
-

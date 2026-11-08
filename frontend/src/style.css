@@ -19,3 +19,39 @@
 .kpi-money {
   overflow-wrap: anywhere;
 }
+
+/* Chart canvas styling */
+canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Date picker custom inputs visibility */
+#date-preset option[value="custom"] {
+  /* custom option styling handled by JS */
+}
+
+/* Animation for loading states */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+/* Focus visible styles for accessibility */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+
+/* Filter button active states */
+button[aria-pressed="true"] {
+  background-color: #059669;
+  color: white;
+}
