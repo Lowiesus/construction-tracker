@@ -88,6 +88,15 @@ To type-check and create a production frontend build:
 npm run build
 ```
 
+### Frontend source layout
+
+`frontend/src/main.ts` is the application entry point and wires together the
+implemented feature modules. Shared API requests live in `api/`, shared domain
+contracts in `types/`, and UI behavior is grouped under `features/` (currently
+dashboard, projects, invoices, and webhook monitoring). Add future business
+areas as their own API and feature modules rather than growing the entry point
+or creating empty placeholders for features that are not implemented yet.
+
 ## API overview
 
 | Method | Path | Purpose |
