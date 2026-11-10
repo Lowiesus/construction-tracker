@@ -19,25 +19,31 @@ export function initializeProjects(
   dependencies: ProjectFeatureDependencies
 ): ProjectsFeature {
   let editingProjectId: number | null = null;
-  const tableBody =
-    document.querySelector<HTMLTableSectionElement>("#projects-table-body");
-  const status =
-    document.querySelector<HTMLParagraphElement>("#projects-status");
-  const form = document.querySelector<HTMLFormElement>("#project-form");
-  const nameInput =
-    document.querySelector<HTMLInputElement>("#project-name");
-  const contractValueInput =
-    document.querySelector<HTMLInputElement>("#contract-value-input");
-  const projectStatusInput =
-    document.querySelector<HTMLSelectElement>("#project-status");
-  const formStatus =
-    document.querySelector<HTMLParagraphElement>("#project-form-status");
-  const formHeading =
-    document.querySelector<HTMLHeadingElement>("#project-form-heading");
-  const submitButton =
-    document.querySelector<HTMLButtonElement>("#project-submit");
-  const cancelButton =
-    document.querySelector<HTMLButtonElement>("#cancel-edit");
+
+  // Element references - will be initialized in initElements
+  let tableBody: HTMLTableSectionElement | null = null;
+  let status: HTMLParagraphElement | null = null;
+  let form: HTMLFormElement | null = null;
+  let nameInput: HTMLInputElement | null = null;
+  let contractValueInput: HTMLInputElement | null = null;
+  let projectStatusInput: HTMLSelectElement | null = null;
+  let formStatus: HTMLParagraphElement | null = null;
+  let formHeading: HTMLHeadingElement | null = null;
+  let submitButton: HTMLButtonElement | null = null;
+  let cancelButton: HTMLButtonElement | null = null;
+
+  function initElements(): void {
+    tableBody = document.querySelector<HTMLTableSectionElement>("#projects-table-body");
+    status = document.querySelector<HTMLParagraphElement>("#projects-status");
+    form = document.querySelector<HTMLFormElement>("#project-form");
+    nameInput = document.querySelector<HTMLInputElement>("#project-name");
+    contractValueInput = document.querySelector<HTMLInputElement>("#contract-value-input");
+    projectStatusInput = document.querySelector<HTMLSelectElement>("#project-status");
+    formStatus = document.querySelector<HTMLParagraphElement>("#project-form-status");
+    formHeading = document.querySelector<HTMLHeadingElement>("#project-form-heading");
+    submitButton = document.querySelector<HTMLButtonElement>("#project-submit");
+    cancelButton = document.querySelector<HTMLButtonElement>("#cancel-edit");
+  }
 
   function resetForm(): void {
     form?.reset();
@@ -123,8 +129,7 @@ export function initializeProjects(
       deleteButton.textContent = "Delete";
       deleteButton.dataset.action = "delete";
       deleteButton.dataset.id = String(project.project_id);
-      deleteButton.className =
-        "ml-3 font-semibold text-rose-700 hover:underline";
+      deleteButton.className = "ml-3 font-semibold text-rose-700 hover:underline";
 
       actionCell.append(editButton, deleteButton);
       row.append(nameCell, valueCell, statusCell, actionCell);
@@ -133,6 +138,9 @@ export function initializeProjects(
   }
 
   async function loadProjects(): Promise<void> {
+    initElements();
+    attachEventListeners();
+
     if (!status) return;
     status.textContent = "Loading projects...";
     try {
@@ -146,101 +154,104 @@ export function initializeProjects(
     }
   }
 
-  tableBody?.addEventListener("click", async (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLButtonElement)) return;
+  function attachEventListeners(): void {
+    tableBody?.addEventListener("click", async (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLButtonElement)) return;
 
-    const projectId = Number(target.dataset.id);
-    const action = target.dataset.action;
-    if (!Number.isSafeInteger(projectId) || projectId <= 0) return;
+      const projectId = Number(target.dataset.id);
+      const action = target.dataset.action;
+      if (!Number.isSafeInteger(projectId) || projectId <= 0) return;
 
-    try {
-      const projects = await getProjects();
-      const project = projects.find((item) => item.project_id === projectId);
-      if (!project) throw new Error("Project not found.");
+      try {
+        const projects = await getProjects();
+        const project = projects.find((item) => item.project_id === projectId);
+        if (!project) throw new Error("Project not found.");
 
-      if (action === "edit") {
-        startEditing(project);
+        if (action === "edit") {
+          startEditing(project);
+          return;
+        }
+
+        if (action !== "delete") return;
+        if (
+          !window.confirm(`Are you sure you want to delete "${project.project_name}"?`)
+        ) {
+          return;
+        }
+
+        await deleteProject(projectId);
+        if (editingProjectId === projectId) resetForm();
+        if (status) status.textContent = "Project deleted successfully.";
+        await Promise.all([
+          loadProjects(),
+          dependencies.loadDashboard(),
+          dependencies.loadProjectReports(),
+        ]);
+      } catch (error) {
+        if (status) {
+          status.textContent = "The operation failed. Check the API response.";
+        }
+        console.error("Project action failed:", error);
+      }
+    });
+
+    form?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!nameInput || !contractValueInput || !projectStatusInput || !formStatus) {
         return;
       }
 
-      if (action !== "delete") return;
+      const projectName = nameInput.value.trim();
+      const contractValue = contractValueInput.value;
+      const statusValue = projectStatusInput.value;
       if (
-        !window.confirm(`Are you sure you want to delete "${project.project_name}"?`)
+        !projectName ||
+        !contractValue ||
+        !["active", "completed"].includes(statusValue)
       ) {
+        formStatus.textContent = "Please enter valid project details.";
         return;
       }
 
-      await deleteProject(projectId);
-      if (editingProjectId === projectId) resetForm();
-      if (status) status.textContent = "Project deleted successfully.";
-      await Promise.all([
-        loadProjects(),
-        dependencies.loadDashboard(),
-        dependencies.loadProjectReports(),
-      ]);
-    } catch (error) {
-      if (status) {
-        status.textContent = "The operation failed. Check the API response.";
+      const projectStatus = statusValue as Project["status"];
+      if (submitButton) submitButton.disabled = true;
+      formStatus.textContent =
+        editingProjectId === null ? "Creating project..." : "Updating project...";
+
+      try {
+        if (editingProjectId !== null) {
+          await updateProject(editingProjectId, {
+            project_name: projectName,
+            contract_value: contractValue,
+            status: projectStatus,
+          });
+          formStatus.textContent = "Project updated successfully!";
+        } else {
+          await createProject({
+            project_name: projectName,
+            contract_value: contractValue,
+            status: projectStatus,
+          });
+          formStatus.textContent = "Project created successfully!";
+        }
+
+        resetForm();
+        await Promise.all([
+          loadProjects(),
+          dependencies.loadDashboard(),
+          dependencies.loadProjectReports(),
+        ]);
+      } catch (error) {
+        formStatus.textContent = "Could not save project. Check the API response.";
+        console.error("Project save failed:", error);
+      } finally {
+        if (submitButton) submitButton.disabled = false;
       }
-      console.error("Project action failed:", error);
-    }
-  });
+    });
 
-  form?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!nameInput || !contractValueInput || !projectStatusInput || !formStatus) {
-      return;
-    }
+    cancelButton?.addEventListener("click", resetForm);
+  }
 
-    const projectName = nameInput.value.trim();
-    const contractValue = contractValueInput.value;
-    const statusValue = projectStatusInput.value;
-    if (
-      !projectName ||
-      !contractValue ||
-      !["active", "completed"].includes(statusValue)
-    ) {
-      formStatus.textContent = "Please enter valid project details.";
-      return;
-    }
-
-    const projectStatus = statusValue as Project["status"];
-    if (submitButton) submitButton.disabled = true;
-    formStatus.textContent =
-      editingProjectId === null ? "Creating project..." : "Updating project...";
-
-    try {
-      if (editingProjectId !== null) {
-        await updateProject(editingProjectId, {
-          project_name: projectName,
-          contract_value: contractValue,
-          status: projectStatus,
-        });
-        formStatus.textContent = "Project updated successfully!";
-      } else {
-        await createProject({
-          project_name: projectName,
-          contract_value: contractValue,
-          status: projectStatus,
-        });
-        formStatus.textContent = "Project created successfully!";
-      }
-
-      resetForm();
-      await Promise.all([
-        loadProjects(),
-        dependencies.loadDashboard(),
-        dependencies.loadProjectReports(),
-      ]);
-    } catch (error) {
-      formStatus.textContent = "Could not save project. Check the API response.";
-      console.error("Project save failed:", error);
-    } finally {
-      if (submitButton) submitButton.disabled = false;
-    }
-  });
-
-  cancelButton?.addEventListener("click", resetForm);
   return { loadProjects };
 }

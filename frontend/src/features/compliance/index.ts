@@ -13,12 +13,20 @@ export interface ComplianceFeature {
 }
 
 export function initializeCompliance(): ComplianceFeature {
-  const webhookTotal = document.getElementById("webhook-total");
-  const webhookPending = document.getElementById("webhook-pending");
-  const webhookSent = document.getElementById("webhook-sent");
-  const webhookFailed = document.getElementById("webhook-failed");
-  const webhookAttempts = document.getElementById("webhook-attempts");
+  let webhookTotal: HTMLElement | null = null;
+  let webhookPending: HTMLElement | null = null;
+  let webhookSent: HTMLElement | null = null;
+  let webhookFailed: HTMLElement | null = null;
+  let webhookAttempts: HTMLElement | null = null;
   let eventSource: EventSource | null = null;
+
+  function initElements(): void {
+    webhookTotal = document.getElementById("webhook-total");
+    webhookPending = document.getElementById("webhook-pending");
+    webhookSent = document.getElementById("webhook-sent");
+    webhookFailed = document.getElementById("webhook-failed");
+    webhookAttempts = document.getElementById("webhook-attempts");
+  }
 
   function isWebhookStats(value: unknown): value is WebhookStats {
     if (typeof value !== "object" || value === null) return false;
@@ -78,7 +86,7 @@ export function initializeCompliance(): ComplianceFeature {
 
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 4;
+    cell.colSpan = 6;
     cell.className = "p-3 text-slate-500";
     cell.textContent = message;
     row.appendChild(cell);
@@ -144,6 +152,7 @@ export function initializeCompliance(): ComplianceFeature {
   }
 
   async function loadWebhookStats(): Promise<void> {
+    initElements();
     const section = document.querySelector<HTMLElement>("#webhook-monitoring");
     if (!section) return;
 
@@ -163,6 +172,7 @@ export function initializeCompliance(): ComplianceFeature {
   }
 
   async function loadWebhookAlerts(): Promise<void> {
+    initElements();
     const section = document.querySelector<HTMLElement>("#webhook-alerts");
     const tableBody = document.querySelector<HTMLTableSectionElement>(
       "#webhook-alerts-body"
@@ -231,6 +241,8 @@ export function initializeCompliance(): ComplianceFeature {
     };
   }
 
+  // Initialize SSE connection
   connectWebhookStream();
+
   return { loadWebhookStats, loadWebhookAlerts };
 }

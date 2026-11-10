@@ -22,27 +22,39 @@ export function initializeInvoices(
   dependencies: InvoiceFeatureDependencies
 ): InvoicesFeature {
   let currentFilter: InvoiceFilter = "all";
-  const tableBody =
-    document.querySelector<HTMLTableSectionElement>("#invoices-table-body");
-  const status =
-    document.querySelector<HTMLParagraphElement>("#invoices-status");
-  const form = document.querySelector<HTMLFormElement>("#invoice-form");
-  const projectInput =
-    document.querySelector<HTMLSelectElement>("#invoice-project");
-  const amountInput =
-    document.querySelector<HTMLInputElement>("#invoice-amount");
-  const dueDateInput =
-    document.querySelector<HTMLInputElement>("#invoice-due-date");
-  const formStatus =
-    document.querySelector<HTMLParagraphElement>("#invoice-form-status");
-  const submitButton =
-    document.querySelector<HTMLButtonElement>("#invoice-submit");
-  const filterButtons = {
-    all: document.querySelector<HTMLButtonElement>("#filter-all"),
-    unpaid: document.querySelector<HTMLButtonElement>("#filter-unpaid"),
-    overdue: document.querySelector<HTMLButtonElement>("#filter-overdue"),
-    paid: document.querySelector<HTMLButtonElement>("#filter-paid"),
+
+  // Element references - will be initialized in initElements
+  let tableBody: HTMLTableSectionElement | null = null;
+  let status: HTMLParagraphElement | null = null;
+  let form: HTMLFormElement | null = null;
+  let projectInput: HTMLSelectElement | null = null;
+  let amountInput: HTMLInputElement | null = null;
+  let dueDateInput: HTMLInputElement | null = null;
+  let formStatus: HTMLParagraphElement | null = null;
+  let submitButton: HTMLButtonElement | null = null;
+  let filterButtons: Record<InvoiceFilter, HTMLButtonElement | null> = {
+    all: null,
+    unpaid: null,
+    overdue: null,
+    paid: null,
   };
+
+  function initElements(): void {
+    tableBody = document.querySelector<HTMLTableSectionElement>("#invoices-table-body");
+    status = document.querySelector<HTMLParagraphElement>("#invoices-status");
+    form = document.querySelector<HTMLFormElement>("#invoice-form");
+    projectInput = document.querySelector<HTMLSelectElement>("#invoice-project");
+    amountInput = document.querySelector<HTMLInputElement>("#invoice-amount");
+    dueDateInput = document.querySelector<HTMLInputElement>("#invoice-due-date");
+    formStatus = document.querySelector<HTMLParagraphElement>("#invoice-form-status");
+    submitButton = document.querySelector<HTMLButtonElement>("#invoice-submit");
+    filterButtons = {
+      all: document.querySelector<HTMLButtonElement>("#filter-all"),
+      unpaid: document.querySelector<HTMLButtonElement>("#filter-unpaid"),
+      overdue: document.querySelector<HTMLButtonElement>("#filter-overdue"),
+      paid: document.querySelector<HTMLButtonElement>("#filter-paid"),
+    };
+  }
 
   function formatMoney(value: string): string {
     const amount = value.trim();
@@ -66,6 +78,7 @@ export function initializeInvoices(
       button?.classList.toggle("text-white", selected);
       button?.classList.toggle("bg-white", !selected);
       button?.classList.toggle("text-slate-700", !selected);
+      button?.setAttribute("aria-pressed", String(selected));
     });
     void loadInvoices();
   }
@@ -175,6 +188,10 @@ export function initializeInvoices(
   }
 
   async function loadInvoices(): Promise<void> {
+    initElements();
+    attachEventListeners();
+    updateFilterButtonStyles();
+
     if (!status) return;
     status.textContent = "Loading invoices...";
     try {
@@ -190,6 +207,17 @@ export function initializeInvoices(
         "Could not load invoices. Check that FastAPI is running.";
       console.error("Could not load invoices:", error);
     }
+  }
+
+  function updateFilterButtonStyles(): void {
+    Object.entries(filterButtons).forEach(([filter, button]) => {
+      const selected = filter === "all";
+      button?.classList.toggle("bg-emerald-700", selected);
+      button?.classList.toggle("text-white", selected);
+      button?.classList.toggle("bg-white", !selected);
+      button?.classList.toggle("text-slate-700", !selected);
+      button?.setAttribute("aria-pressed", String(selected));
+    });
   }
 
   async function loadProjectOptions(): Promise<void> {
@@ -222,6 +250,7 @@ export function initializeInvoices(
       "#payment-history-status"
     );
     const list = document.querySelector<HTMLElement>("#payment-history-list");
+    const closeButton = document.querySelector<HTMLButtonElement>("#close-payment-history");
     if (!section || !historyStatus || !list) return;
 
     section.hidden = false;
@@ -251,112 +280,111 @@ export function initializeInvoices(
       historyStatus.textContent = "Could not load payment history.";
       console.error("Payment history failed:", error);
     }
+
+    closeButton?.addEventListener("click", () => {
+      section.hidden = true;
+    }, { once: true });
   }
 
-  tableBody?.addEventListener("click", async (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLButtonElement)) return;
+  function attachEventListeners(): void {
+    tableBody?.addEventListener("click", async (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLButtonElement)) return;
 
-    const invoiceId = Number(target.dataset.invoiceId);
-    if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) return;
-    if (target.dataset.action === "view-payments") {
-      await showPaymentHistory(invoiceId);
-      return;
-    }
+      const invoiceId = Number(target.dataset.invoiceId);
+      if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) return;
+      if (target.dataset.action === "view-payments") {
+        await showPaymentHistory(invoiceId);
+        return;
+      }
 
-    const amount = window.prompt("Enter the payment amount (PHP):");
-    if (amount === null) return;
-    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
-      alert("Please enter a valid payment amount.");
-      return;
-    }
+      const amount = window.prompt("Enter the payment amount (PHP):");
+      if (amount === null) return;
+      if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+        alert("Please enter a valid payment amount.");
+        return;
+      }
 
-    target.disabled = true;
-    try {
-      await recordPayment(invoiceId, amount);
-      alert("Payment recorded successfully!");
-      await Promise.all([
-        loadInvoices(),
-        dependencies.loadDashboard(),
-        dependencies.loadProjectReports(),
-      ]);
-    } catch (error) {
-      console.error("Payment failed:", error);
-      alert("Payment failed. Check the outstanding balance and API response.");
-    } finally {
-      target.disabled = false;
-    }
-  });
-
-  form?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!projectInput || !amountInput || !dueDateInput || !formStatus) return;
-
-    const projectId = Number(projectInput.value);
-    const amount = amountInput.value;
-    const dueDate = dueDateInput.value;
-    if (
-      !Number.isSafeInteger(projectId) ||
-      projectId <= 0 ||
-      !Number.isFinite(Number(amount)) ||
-      Number(amount) <= 0 ||
-      !dueDate
-    ) {
-      formStatus.textContent = "Please enter valid invoice details.";
-      return;
-    }
-
-    if (submitButton) submitButton.disabled = true;
-    formStatus.textContent = "Creating invoice...";
-    try {
-      await createInvoice(projectId, amount, dueDate);
-      await loadProjectOptions();
-      form.reset();
-      formStatus.textContent = "Invoice created successfully!";
-      await Promise.all([
-        loadInvoices(),
-        dependencies.loadDashboard(),
-        dependencies.loadProjectReports(),
-      ]);
-    } catch (error) {
-      formStatus.textContent = "Could not create invoice. Check the API.";
-      console.error("Invoice creation failed:", error);
-    } finally {
-      if (submitButton) submitButton.disabled = false;
-    }
-  });
-
-  Object.entries(filterButtons).forEach(([filter, button]) => {
-    button?.addEventListener("click", () => {
-      setFilter(filter as InvoiceFilter);
+      target.disabled = true;
+      try {
+        await recordPayment(invoiceId, amount);
+        alert("Payment recorded successfully!");
+        await Promise.all([
+          loadInvoices(),
+          dependencies.loadDashboard(),
+          dependencies.loadProjectReports(),
+        ]);
+      } catch (error) {
+        console.error("Payment failed:", error);
+        alert("Payment failed. Check the outstanding balance and API response.");
+      } finally {
+        target.disabled = false;
+      }
     });
-  });
 
-  const kpiFilters: Record<string, InvoiceFilter> = {
-    "unpaid-invoices": "unpaid",
-    "overdue-invoices": "overdue",
-    "total-paid": "paid",
-  };
-  Object.entries(kpiFilters).forEach(([elementId, filter]) => {
-    const element = document.getElementById(elementId);
-    if (!element) return;
-    element.style.cursor = "pointer";
-    element.title = "Click to filter invoices";
-    element.addEventListener("click", () => {
-      setFilter(filter);
-      document.getElementById("invoices")?.scrollIntoView({
-        behavior: "smooth",
+    form?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!projectInput || !amountInput || !dueDateInput || !formStatus) return;
+
+      const projectId = Number(projectInput.value);
+      const amount = amountInput.value;
+      const dueDate = dueDateInput.value;
+      if (
+        !Number.isSafeInteger(projectId) ||
+        projectId <= 0 ||
+        !Number.isFinite(Number(amount)) ||
+        Number(amount) <= 0 ||
+        !dueDate
+      ) {
+        formStatus.textContent = "Please enter valid invoice details.";
+        return;
+      }
+
+      if (submitButton) submitButton.disabled = true;
+      formStatus.textContent = "Creating invoice...";
+      try {
+        await createInvoice(projectId, amount, dueDate);
+        await loadProjectOptions();
+        form?.reset();
+        formStatus.textContent = "Invoice created successfully!";
+        await Promise.all([
+          loadInvoices(),
+          dependencies.loadDashboard(),
+          dependencies.loadProjectReports(),
+        ]);
+      } catch (error) {
+        formStatus.textContent = "Could not create invoice. Check the API.";
+        console.error("Invoice creation failed:", error);
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+
+    Object.entries(filterButtons).forEach(([filter, button]) => {
+      button?.addEventListener("click", () => {
+        setFilter(filter as InvoiceFilter);
       });
     });
-  });
 
-  Object.entries(filterButtons).forEach(([filter, button]) => {
-    const selected = filter === "all";
-    button?.classList.toggle("bg-emerald-700", selected);
-    button?.classList.toggle("text-white", selected);
-    button?.classList.toggle("bg-white", !selected);
-    button?.classList.toggle("text-slate-700", !selected);
-  });
+    // KPI card click handlers for filtering
+    const kpiFilters: Record<string, InvoiceFilter> = {
+      "unpaid-invoices": "unpaid",
+      "overdue-invoices": "overdue",
+      "total-paid": "paid",
+    };
+    Object.entries(kpiFilters).forEach(([elementId, filter]) => {
+      const element = document.getElementById(elementId);
+      if (!element) return;
+      element.style.cursor = "pointer";
+      element.title = "Click to filter invoices";
+      element.addEventListener("click", () => {
+        setFilter(filter);
+        document.getElementById("invoices")?.scrollIntoView({
+          behavior: "smooth",
+        });
+      });
+    });
+  }
 
   return { loadInvoices, loadProjectOptions };
 }

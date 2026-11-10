@@ -94,55 +94,238 @@ function formatMoney(value: string): string {
 export function initializeDashboard(
   dependencies: DashboardFeatureDependencies
 ): DashboardFeature {
-  const statusMessage =
-    document.querySelector<HTMLParagraphElement>("#dashboard-status");
-  const refreshButton =
-    document.querySelector<HTMLButtonElement>("#refresh-button");
-  const refreshIcon =
-    document.querySelector<SVGElement>("#refresh-icon");
-  const kpiGrid = document.querySelector<HTMLElement>("#kpi-grid");
-  const dateStartInput =
-    document.querySelector<HTMLInputElement>("#date-start");
-  const dateEndInput =
-    document.querySelector<HTMLInputElement>("#date-end");
-  const datePresetSelect =
-    document.querySelector<HTMLSelectElement>("#date-preset");
-  const applyDateFilterButton =
-    document.querySelector<HTMLButtonElement>("#apply-date-filter");
-  const clearDateFilterButton =
-    document.querySelector<HTMLButtonElement>("#clear-date-filter");
-  const exportPdfButton =
-    document.querySelector<HTMLButtonElement>("#export-pdf");
-  const exportCsvButton =
-    document.querySelector<HTMLButtonElement>("#export-csv");
-  const revenueTrendCanvas =
-    document.querySelector<HTMLCanvasElement>("#revenue-trend-chart");
-  const agingCanvas =
-    document.querySelector<HTMLCanvasElement>("#aging-chart");
-  const paymentVelocityCanvas =
-    document.querySelector<HTMLCanvasElement>("#payment-velocity-chart");
-  const analyticsSection =
-    document.querySelector<HTMLElement>("#analytics-section");
+  // These will be initialized when the page is rendered
+  let statusMessage: HTMLParagraphElement | null = null;
+  let refreshButton: HTMLButtonElement | null = null;
+  let refreshIcon: SVGElement | null = null;
+  let kpiGrid: HTMLElement | null = null;
+  let dateStartInput: HTMLInputElement | null = null;
+  let dateEndInput: HTMLInputElement | null = null;
+  let datePresetSelect: HTMLSelectElement | null = null;
+  let applyDateFilterButton: HTMLButtonElement | null = null;
+  let clearDateFilterButton: HTMLButtonElement | null = null;
+  let exportPdfButton: HTMLButtonElement | null = null;
+  let exportCsvButton: HTMLButtonElement | null = null;
+  let revenueTrendCanvas: HTMLCanvasElement | null = null;
+  let agingCanvas: HTMLCanvasElement | null = null;
+  let paymentVelocityCanvas: HTMLCanvasElement | null = null;
+  let analyticsSection: HTMLElement | null = null;
 
   const valueElements: Partial<
     Record<keyof DashboardSummary, HTMLElement | null>
-  > = {
-    total_projects: document.querySelector<HTMLElement>("#total-projects"),
-    active_projects: document.querySelector<HTMLElement>("#active-projects"),
-    completed_projects:
-      document.querySelector<HTMLElement>("#completed-projects"),
-    total_contract_value:
-      document.querySelector<HTMLElement>("#contract-value"),
-    total_invoiced: document.querySelector<HTMLElement>("#total-invoiced"),
-    total_paid: document.querySelector<HTMLElement>("#total-paid"),
-    outstanding_balance:
-      document.querySelector<HTMLElement>("#outstanding-balance"),
-    unpaid_invoice_count:
-      document.querySelector<HTMLElement>("#unpaid-invoices"),
-    overdue_invoice_count:
-      document.querySelector<HTMLElement>("#overdue-invoices"),
-    overdue_balance: document.querySelector<HTMLElement>("#overdue-balance"),
-  };
+  > = {};
+
+  function initElements(): void {
+    statusMessage = document.querySelector<HTMLParagraphElement>("#dashboard-status");
+    refreshButton = document.querySelector<HTMLButtonElement>("#refresh-button");
+    refreshIcon = document.querySelector<SVGElement>("#refresh-icon");
+    kpiGrid = document.querySelector<HTMLElement>("#kpi-grid");
+    dateStartInput = document.querySelector<HTMLInputElement>("#date-start");
+    dateEndInput = document.querySelector<HTMLInputElement>("#date-end");
+    datePresetSelect = document.querySelector<HTMLSelectElement>("#date-preset");
+    applyDateFilterButton = document.querySelector<HTMLButtonElement>("#apply-date-filter");
+    clearDateFilterButton = document.querySelector<HTMLButtonElement>("#clear-date-filter");
+    exportPdfButton = document.querySelector<HTMLButtonElement>("#export-pdf");
+    exportCsvButton = document.querySelector<HTMLButtonElement>("#export-csv");
+    revenueTrendCanvas = document.querySelector<HTMLCanvasElement>("#revenue-trend-chart");
+    agingCanvas = document.querySelector<HTMLCanvasElement>("#aging-chart");
+    paymentVelocityCanvas = document.querySelector<HTMLCanvasElement>("#payment-velocity-chart");
+    analyticsSection = document.querySelector<HTMLElement>("#analytics-section");
+
+    valueElements.total_projects = document.querySelector<HTMLElement>("#total-projects");
+    valueElements.active_projects = document.querySelector<HTMLElement>("#active-projects");
+    valueElements.completed_projects = document.querySelector<HTMLElement>("#completed-projects");
+    valueElements.total_contract_value = document.querySelector<HTMLElement>("#contract-value");
+    valueElements.total_invoiced = document.querySelector<HTMLElement>("#total-invoiced");
+    valueElements.total_paid = document.querySelector<HTMLElement>("#total-paid");
+    valueElements.outstanding_balance = document.querySelector<HTMLElement>("#outstanding-balance");
+    valueElements.unpaid_invoice_count = document.querySelector<HTMLElement>("#unpaid-invoices");
+    valueElements.overdue_invoice_count = document.querySelector<HTMLElement>("#overdue-invoices");
+    valueElements.overdue_balance = document.querySelector<HTMLElement>("#overdue-balance");
+  }
+
+  function attachEventListeners(): void {
+    refreshButton?.addEventListener("click", () => {
+      void loadDashboard();
+      void dependencies.loadProjects();
+      void dependencies.loadInvoices();
+      void dependencies.loadProjectOptions();
+      void loadProjectReports();
+      void dependencies.loadWebhookStats();
+      void dependencies.loadWebhookAlerts();
+    });
+
+    datePresetSelect?.addEventListener("change", () => {
+      const preset = datePresetSelect?.value;
+      if (!preset) return;
+      const today = new Date();
+      let startDate: Date | null = null;
+      let endDate: Date | null = today;
+
+      switch (preset) {
+        case "today":
+          startDate = today;
+          break;
+        case "week":
+          startDate = new Date(today);
+          startDate.setDate(today.getDate() - 7);
+          break;
+        case "month":
+          startDate = new Date(today);
+          startDate.setMonth(today.getMonth() - 1);
+          break;
+        case "quarter":
+          startDate = new Date(today);
+          startDate.setMonth(today.getMonth() - 3);
+          break;
+        case "year":
+          startDate = new Date(today);
+          startDate.setFullYear(today.getFullYear() - 1);
+          break;
+        case "custom":
+          return;
+        default:
+          startDate = null;
+          endDate = null;
+      }
+
+      const start = startDate?.toISOString().split("T")[0] ?? null;
+      const end = endDate?.toISOString().split("T")[0] ?? null;
+      if (start && dateStartInput) dateStartInput.value = start;
+      if (end && dateEndInput) dateEndInput.value = end;
+      dependencies.setDateRange({ start_date: start, end_date: end });
+      void loadDashboard();
+    });
+
+    applyDateFilterButton?.addEventListener("click", () => {
+      dependencies.setDateRange({
+        start_date: dateStartInput?.value || null,
+        end_date: dateEndInput?.value || null,
+      });
+      if (datePresetSelect) datePresetSelect.value = "custom";
+      void loadDashboard();
+    });
+
+    clearDateFilterButton?.addEventListener("click", () => {
+      dependencies.setDateRange({ start_date: null, end_date: null });
+      if (dateStartInput) dateStartInput.value = "";
+      if (dateEndInput) dateEndInput.value = "";
+      if (datePresetSelect) datePresetSelect.value = "all";
+      void loadDashboard();
+    });
+
+    exportPdfButton?.addEventListener("click", async () => {
+      if (!exportPdfButton) return;
+      exportPdfButton.disabled = true;
+      exportPdfButton.textContent = "Generating PDF...";
+      try {
+        const kpiData: Record<string, string | number> = {};
+        Object.entries(valueElements).forEach(([key, element]) => {
+          if (element) kpiData[key] = element.textContent || "—";
+        });
+        const chartCanvases = [
+          revenueTrendCanvas,
+          agingCanvas,
+          paymentVelocityCanvas,
+        ].filter((canvas): canvas is HTMLCanvasElement => canvas !== null);
+        const tables: Array<{ title: string; data: ExportTableData }> = [];
+        const reportsTable = document.querySelector("#projectReportsTableBody");
+        if (reportsTable) {
+          const headers = [
+            "Project",
+            "Status",
+            "Contract Value",
+            "Invoices",
+            "Total Invoiced",
+            "Total Paid",
+            "Outstanding",
+            "Health Score",
+          ];
+          const rows: (string | number)[][] = [];
+          reportsTable.querySelectorAll("tr").forEach((row) => {
+            const cells = row.querySelectorAll("td");
+            if (cells.length >= 8) {
+              rows.push(
+                Array.from(cells).map((cell) => cell.textContent?.trim() || "")
+              );
+            }
+          });
+          if (rows.length > 0) {
+            tables.push({
+              title: "Project Financial Reports",
+              data: { headers, rows },
+            });
+          }
+        }
+
+        const invoicesTable = document.querySelector("#invoices-table-body");
+        if (invoicesTable) {
+          const headers = [
+            "Invoice ID",
+            "Project",
+            "Amount",
+            "Due Date",
+            "Paid",
+            "Outstanding",
+          ];
+          const rows: (string | number)[][] = [];
+          invoicesTable.querySelectorAll("tr").forEach((row) => {
+            const cells = row.querySelectorAll("td");
+            if (cells.length >= 7) {
+              rows.push(
+                Array.from(cells)
+                  .slice(0, 6)
+                  .map((cell) => cell.textContent?.trim() || "")
+              );
+            }
+          });
+          if (rows.length > 0) tables.push({ title: "Invoices", data: { headers, rows } });
+        }
+
+        await exportDashboardToPDF(
+          kpiData,
+          chartCanvases,
+          tables,
+          "construction-dashboard-report"
+        );
+      } catch (error) {
+        console.error("PDF export failed:", error);
+        alert("Failed to generate PDF. Check console for details.");
+      } finally {
+        exportPdfButton.disabled = false;
+        exportPdfButton.textContent = "Export PDF";
+      }
+    });
+
+    exportCsvButton?.addEventListener("click", () => {
+      const invoicesTable = document.querySelector("#invoices-table-body");
+      if (!invoicesTable) return;
+      const headers = [
+        "Invoice ID",
+        "Project",
+        "Amount",
+        "Due Date",
+        "Paid",
+        "Outstanding",
+      ];
+      const rows: (string | number)[][] = [];
+      invoicesTable.querySelectorAll("tr").forEach((row) => {
+        const cells = row.querySelectorAll("td");
+        if (cells.length >= 7) {
+          rows.push(
+            Array.from(cells)
+              .slice(0, 6)
+              .map((cell) => cell.textContent?.trim() || "")
+          );
+        }
+      });
+      if (rows.length > 0) {
+        exportTableToCSV({ headers, rows }, "invoices-export");
+      } else {
+        alert("No invoice data to export.");
+      }
+    });
+  }
 
   function renderDashboard(data: DashboardSummary): void {
     for (const field of countFields) {
@@ -166,14 +349,20 @@ export function initializeDashboard(
 
     const escapeHTML = (value: string): string =>
       value.replace(/[&<>"']/g, (char) => {
-        const entities: Record<string, string> = {
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        };
-        return entities[char];
+        switch (char) {
+          case "&":
+            return "&" + "amp;";
+          case "<":
+            return "&" + "lt;";
+          case ">":
+            return "&" + "gt;";
+          case '"':
+            return "&" + "quot;";
+          case "'":
+            return "'";
+          default:
+            return char;
+        }
       });
 
     if (reports.length === 0) {
@@ -267,6 +456,9 @@ export function initializeDashboard(
   }
 
   async function loadDashboard(): Promise<void> {
+    initElements();
+    attachEventListeners();
+
     if (!statusMessage || !refreshButton || !refreshIcon || !kpiGrid) return;
 
     refreshButton.disabled = true;
@@ -310,186 +502,6 @@ export function initializeDashboard(
       kpiGrid.setAttribute("aria-busy", "false");
     }
   }
-
-  refreshButton?.addEventListener("click", () => {
-    void loadDashboard();
-    void dependencies.loadProjects();
-    void dependencies.loadInvoices();
-    void dependencies.loadProjectOptions();
-    void loadProjectReports();
-    void dependencies.loadWebhookStats();
-    void dependencies.loadWebhookAlerts();
-  });
-
-  datePresetSelect?.addEventListener("change", () => {
-    const preset = datePresetSelect.value;
-    const today = new Date();
-    let startDate: Date | null = null;
-    let endDate: Date | null = today;
-
-    switch (preset) {
-      case "today":
-        startDate = today;
-        break;
-      case "week":
-        startDate = new Date(today);
-        startDate.setDate(today.getDate() - 7);
-        break;
-      case "month":
-        startDate = new Date(today);
-        startDate.setMonth(today.getMonth() - 1);
-        break;
-      case "quarter":
-        startDate = new Date(today);
-        startDate.setMonth(today.getMonth() - 3);
-        break;
-      case "year":
-        startDate = new Date(today);
-        startDate.setFullYear(today.getFullYear() - 1);
-        break;
-      case "custom":
-        return;
-      default:
-        startDate = null;
-        endDate = null;
-    }
-
-    const start = startDate?.toISOString().split("T")[0] ?? null;
-    const end = endDate?.toISOString().split("T")[0] ?? null;
-    if (start && dateStartInput) dateStartInput.value = start;
-    if (end && dateEndInput) dateEndInput.value = end;
-    dependencies.setDateRange({ start_date: start, end_date: end });
-    void loadDashboard();
-  });
-
-  applyDateFilterButton?.addEventListener("click", () => {
-    dependencies.setDateRange({
-      start_date: dateStartInput?.value || null,
-      end_date: dateEndInput?.value || null,
-    });
-    if (datePresetSelect) datePresetSelect.value = "custom";
-    void loadDashboard();
-  });
-
-  clearDateFilterButton?.addEventListener("click", () => {
-    dependencies.setDateRange({ start_date: null, end_date: null });
-    if (dateStartInput) dateStartInput.value = "";
-    if (dateEndInput) dateEndInput.value = "";
-    if (datePresetSelect) datePresetSelect.value = "all";
-    void loadDashboard();
-  });
-
-  exportPdfButton?.addEventListener("click", async () => {
-    if (!exportPdfButton) return;
-    exportPdfButton.disabled = true;
-    exportPdfButton.textContent = "Generating PDF...";
-    try {
-      const kpiData: Record<string, string | number> = {};
-      Object.entries(valueElements).forEach(([key, element]) => {
-        if (element) kpiData[key] = element.textContent || "—";
-      });
-      const chartCanvases = [
-        revenueTrendCanvas,
-        agingCanvas,
-        paymentVelocityCanvas,
-      ].filter((canvas): canvas is HTMLCanvasElement => canvas !== null);
-      const tables: Array<{ title: string; data: ExportTableData }> = [];
-      const reportsTable = document.querySelector("#projectReportsTableBody");
-      if (reportsTable) {
-        const headers = [
-          "Project",
-          "Status",
-          "Contract Value",
-          "Invoices",
-          "Total Invoiced",
-          "Total Paid",
-          "Outstanding",
-          "Health Score",
-        ];
-        const rows: (string | number)[][] = [];
-        reportsTable.querySelectorAll("tr").forEach((row) => {
-          const cells = row.querySelectorAll("td");
-          if (cells.length >= 8) {
-            rows.push(
-              Array.from(cells).map((cell) => cell.textContent?.trim() || "")
-            );
-          }
-        });
-        if (rows.length > 0) {
-          tables.push({
-            title: "Project Financial Reports",
-            data: { headers, rows },
-          });
-        }
-      }
-
-      const invoicesTable = document.querySelector("#invoices-table-body");
-      if (invoicesTable) {
-        const headers = [
-          "Invoice ID",
-          "Project",
-          "Amount",
-          "Due Date",
-          "Paid",
-          "Outstanding",
-        ];
-        const rows: (string | number)[][] = [];
-        invoicesTable.querySelectorAll("tr").forEach((row) => {
-          const cells = row.querySelectorAll("td");
-          if (cells.length >= 7) {
-            rows.push(
-              Array.from(cells)
-                .slice(0, 6)
-                .map((cell) => cell.textContent?.trim() || "")
-            );
-          }
-        });
-        if (rows.length > 0) tables.push({ title: "Invoices", data: { headers, rows } });
-      }
-
-      await exportDashboardToPDF(
-        kpiData,
-        chartCanvases,
-        tables,
-        "construction-dashboard-report"
-      );
-    } catch (error) {
-      console.error("PDF export failed:", error);
-      alert("Failed to generate PDF. Check console for details.");
-    } finally {
-      exportPdfButton.disabled = false;
-      exportPdfButton.textContent = "Export PDF";
-    }
-  });
-
-  exportCsvButton?.addEventListener("click", () => {
-    const invoicesTable = document.querySelector("#invoices-table-body");
-    if (!invoicesTable) return;
-    const headers = [
-      "Invoice ID",
-      "Project",
-      "Amount",
-      "Due Date",
-      "Paid",
-      "Outstanding",
-    ];
-    const rows: (string | number)[][] = [];
-    invoicesTable.querySelectorAll("tr").forEach((row) => {
-      const cells = row.querySelectorAll("td");
-      if (cells.length >= 7) {
-        rows.push(
-          Array.from(cells)
-            .slice(0, 6)
-            .map((cell) => cell.textContent?.trim() || "")
-        );
-      }
-    });
-    if (rows.length > 0) {
-      exportTableToCSV({ headers, rows }, "invoices-export");
-    } else {
-      alert("No invoice data to export.");
-    }
-  });
 
   return { loadDashboard, loadProjectReports };
 }

@@ -55,3 +55,150 @@ button[aria-pressed="true"] {
   background-color: #059669;
   color: white;
 }
+
+/* ============================================================
+   Sidebar Styles
+   ============================================================ */
+
+#sidebar {
+  @apply fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-stone-200 transform transition-transform duration-300 ease-in-out lg:translate-x-0;
+}
+
+#sidebar-overlay {
+  @apply fixed inset-0 z-40 bg-black/50 hidden lg:hidden;
+}
+
+/* Mobile sidebar open state */
+#sidebar.open {
+  @apply translate-x-0;
+}
+
+#sidebar-overlay.visible {
+  @apply block;
+}
+
+/* Nav link hover states */
+.nav-link {
+  @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors;
+}
+
+.nav-link.active {
+  @apply bg-emerald-50 text-emerald-700;
+}
+
+/* Page content */
+.page-content {
+  @apply animate-fade-in;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out;
+}
+
+/* Table improvements */
+table {
+  @apply text-sm;
+}
+
+thead th {
+  @apply px-4 py-3 text-xs uppercase tracking-wide text-slate-500 bg-stone-50;
+}
+
+tbody td {
+  @apply px-4 py-3;
+}
+
+tbody tr {
+  @apply border-t border-stone-100 hover:bg-stone-50/70 transition-colors;
+}
+
+/* Form improvements */
+input, select {
+  @apply rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white transition-colors;
+}
+
+input:focus, select:focus {
+  @apply border-emerald-500 ring-2 ring-emerald-500/20 outline-none;
+}
+
+label {
+  @apply block text-sm font-medium text-slate-700;
+}
+
+/* Button improvements */
+button {
+  @apply transition-colors duration-150;
+}
+
+button:disabled {
+  @apply opacity-60 cursor-not-allowed;
+}
+
+/* Card improvements */
+.rounded-2xl {
+  @apply shadow-sm;
+}
+
+/* KPI cards */
+.kpi-value {
+  @apply text-3xl font-extrabold tracking-tight text-slate-800;
+}
+
+.kpi-money {
+  @apply text-2xl font-extrabold tracking-tight text-slate-800;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  @apply w-2 h-2;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-stone-100;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-stone-300 rounded-full hover:bg-stone-400;
+}
+
+/* Print styles */
+@media print {
+  #sidebar,
+  #sidebar-overlay,
+  #sidebar-toggle,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  #main-content {
+    @apply lg:ml-0;
+  }
+
+  .page-content {
+    @apply !block !visible !opacity-100;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
