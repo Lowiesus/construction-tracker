@@ -33,6 +33,9 @@ export interface Project {
   project_name: string;
   contract_value: string;
   status: "active" | "completed";
+  client_name?: string | null;
+  client_email?: string | null;
+  client_company?: string | null;
 }
 
 export interface ProjectReport {

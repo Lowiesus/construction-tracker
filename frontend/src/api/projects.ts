@@ -5,6 +5,9 @@ export interface ProjectInput {
   project_name: string;
   contract_value: string;
   status: Project["status"];
+  client_name?: string;
+  client_email: string;
+  client_company?: string;
 }
 
 export function getProjects(): Promise<Project[]> {

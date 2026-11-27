@@ -15,8 +15,8 @@ from sqlalchemy import create_engine, text
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from decimal import Decimal
-from pydantic import BaseModel, Field
-from typing import Literal
+from pydantic import BaseModel, Field, EmailStr
+from typing import Literal, Optional
 from datetime import date
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -26,6 +26,9 @@ class ProjectCreate(BaseModel):
     project_name: str = Field(min_length=1)
     contract_value: Decimal = Field(gt=0)
     status: Literal["active", "completed"] = "active"
+    client_name: Optional[str] = None
+    client_email: EmailStr  # Required per user preference
+    client_company: Optional[str] = None
 
 class InvoiceCreate(BaseModel):
     project_id: int = Field(gt=0)
@@ -39,6 +42,9 @@ class ProjectUpdate(BaseModel):
     project_name: str = Field(min_length=1)
     contract_value: Decimal = Field(gt=0)
     status: Literal["active", "completed"] = "active"
+    client_name: Optional[str] = None
+    client_email: EmailStr  # Required
+    client_company: Optional[str] = None
 
 # Load environment variables from .env
 load_dotenv()
@@ -421,23 +427,35 @@ def create_project(project: ProjectCreate):
                 INSERT INTO projects (
                     project_name,
                     contract_value,
-                    status
+                    status,
+                    client_name,
+                    client_email,
+                    client_company
                 )
                 VALUES (
                     :project_name,
                     :contract_value,
-                    :status
+                    :status,
+                    :client_name,
+                    :client_email,
+                    :client_company
                 )
                 RETURNING
                     project_id,
                     project_name,
                     contract_value,
-                    status
+                    status,
+                    client_name,
+                    client_email,
+                    client_company
             """),
             {
                 "project_name": project.project_name,
                 "contract_value": project.contract_value,
-                "status": project.status
+                "status": project.status,
+                "client_name": project.client_name,
+                "client_email": project.client_email,
+                "client_company": project.client_company
             }
         )
 
@@ -456,7 +474,10 @@ def update_project(project_id: int, project: ProjectUpdate):
                 SET
                     project_name = :project_name,
                     contract_value = :contract_value,
-                    status = :status
+                    status = :status,
+                    client_name = :client_name,
+                    client_email = :client_email,
+                    client_company = :client_company
                 WHERE project_id = :project_id
                 RETURNING *
             """),
@@ -464,7 +485,10 @@ def update_project(project_id: int, project: ProjectUpdate):
                 "project_id": project_id,
                 "project_name": project.project_name,
                 "contract_value": project.contract_value,
-                "status": project.status
+                "status": project.status,
+                "client_name": project.client_name,
+                "client_email": project.client_email,
+                "client_company": project.client_company
             }
         )
 
@@ -796,7 +820,10 @@ def get_projects():
                     project_id,
                     project_name,
                     contract_value,
-                    status
+                    status,
+                    client_name,
+                    client_email,
+                    client_company
                 FROM projects
                 ORDER BY project_id;
             """)
@@ -809,7 +836,10 @@ def get_projects():
             "project_id": project["project_id"],
             "project_name": project["project_name"],
             "contract_value": str(project["contract_value"]),
-            "status": project["status"]
+            "status": project["status"],
+            "client_name": project["client_name"],
+            "client_email": project["client_email"],
+            "client_company": project["client_company"]
         }
         for project in projects
     ]
@@ -954,7 +984,7 @@ def create_invoice(invoice: InvoiceCreate):
     with engine.begin() as connection:
         project = connection.execute(
             text("""
-                SELECT project_id, project_name
+                SELECT project_id, project_name, client_name, client_email, client_company
                 FROM projects
                 WHERE project_id = :project_id
             """),
@@ -963,6 +993,13 @@ def create_invoice(invoice: InvoiceCreate):
 
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
+
+        client_email = project["client_email"]
+        if not client_email or client_email == "pending@setup.required":
+            raise HTTPException(
+                status_code=400,
+                detail="Project must have a valid client email configured before creating invoices. Please update the project with a real client email."
+            )
 
         result = connection.execute(
             text("""
@@ -987,21 +1024,15 @@ def create_invoice(invoice: InvoiceCreate):
             }
         ).mappings().one()
 
-        project_name = connection.execute(
-            text("""
-                SELECT project_name
-                FROM projects
-                WHERE project_id = :project_id
-            """),
-            {"project_id": invoice.project_id}
-        ).scalar_one()
-
     # Prepare the invoice data after the transaction commits.
     invoice_data = {
         "event_id": result["invoice_id"],
         "invoice_id": result["invoice_id"],
         "project_id": result["project_id"],
-        "project_name": project_name,
+        "project_name": project["project_name"],
+        "client_name": project["client_name"],
+        "client_email": project["client_email"],
+        "client_company": project["client_company"],
         "amount": str(result["amount"]),
         "due_date": str(result["due_date"]),
         "amount_paid": str(result["amount_paid"]),

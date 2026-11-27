@@ -18,6 +18,7 @@ export function initializeCompliance(): ComplianceFeature {
   let webhookSent: HTMLElement | null = null;
   let webhookFailed: HTMLElement | null = null;
   let webhookAttempts: HTMLElement | null = null;
+  let refreshWebhooksButton: HTMLButtonElement | null = null;
   let eventSource: EventSource | null = null;
 
   function initElements(): void {
@@ -26,6 +27,16 @@ export function initializeCompliance(): ComplianceFeature {
     webhookSent = document.getElementById("webhook-sent");
     webhookFailed = document.getElementById("webhook-failed");
     webhookAttempts = document.getElementById("webhook-attempts");
+    refreshWebhooksButton = document.querySelector<HTMLButtonElement>("#refresh-webhooks");
+  }
+
+  function attachRefreshListener(): void {
+    if (refreshWebhooksButton) {
+      refreshWebhooksButton.addEventListener("click", () => {
+        void loadWebhookStats();
+        void loadWebhookAlerts();
+      });
+    }
   }
 
   function isWebhookStats(value: unknown): value is WebhookStats {
@@ -153,6 +164,7 @@ export function initializeCompliance(): ComplianceFeature {
 
   async function loadWebhookStats(): Promise<void> {
     initElements();
+    attachRefreshListener();
     const section = document.querySelector<HTMLElement>("#webhook-monitoring");
     if (!section) return;
 
@@ -173,6 +185,7 @@ export function initializeCompliance(): ComplianceFeature {
 
   async function loadWebhookAlerts(): Promise<void> {
     initElements();
+    attachRefreshListener();
     const section = document.querySelector<HTMLElement>("#webhook-alerts");
     const tableBody = document.querySelector<HTMLTableSectionElement>(
       "#webhook-alerts-body"

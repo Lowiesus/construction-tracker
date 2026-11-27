@@ -10,6 +10,9 @@ import {
   Tooltip,
   Legend,
   Filler,
+  LineController,
+  BarController,
+  DoughnutController,
 } from "chart.js";
 import type {
   ChartOptions,
@@ -26,7 +29,10 @@ Chart.register(
   Title,
   Tooltip,
   Legend,
-  Filler
+  Filler,
+  LineController,
+  BarController,
+  DoughnutController
 );
 
 export const CHART_COLORS = {

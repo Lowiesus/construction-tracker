@@ -265,7 +265,7 @@ export function renderProjectsPage(): string {
     <div class="mb-8 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
       <h3 id="project-form-heading" class="mb-4 text-base font-bold">Add a project</h3>
 
-      <form id="project-form" class="grid gap-4 sm:grid-cols-2">
+      <form id="project-form" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <label class="text-sm font-medium text-slate-700">
           Project name
           <input
@@ -302,7 +302,38 @@ export function renderProjectsPage(): string {
           </select>
         </label>
 
-        <div class="flex items-end gap-2">
+        <label class="text-sm font-medium text-slate-700">
+          Client name
+          <input
+            id="client-name"
+            type="text"
+            placeholder="e.g. Juan Dela Cruz"
+            class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+          />
+        </label>
+
+        <label class="text-sm font-medium text-slate-700">
+          Client email <span class="text-rose-600" aria-hidden="true">*</span>
+          <input
+            id="client-email"
+            type="email"
+            required
+            placeholder="client@example.com"
+            class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+          />
+        </label>
+
+        <label class="text-sm font-medium text-slate-700">
+          Client company
+          <input
+            id="client-company"
+            type="text"
+            placeholder="e.g. ABC Corporation"
+            class="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+          />
+        </label>
+
+        <div class="flex items-end gap-2 lg:col-span-3">
           <button
             id="project-submit"
             type="submit"

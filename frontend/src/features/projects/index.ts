@@ -27,6 +27,9 @@ export function initializeProjects(
   let nameInput: HTMLInputElement | null = null;
   let contractValueInput: HTMLInputElement | null = null;
   let projectStatusInput: HTMLSelectElement | null = null;
+  let clientNameInput: HTMLInputElement | null = null;
+  let clientEmailInput: HTMLInputElement | null = null;
+  let clientCompanyInput: HTMLInputElement | null = null;
   let formStatus: HTMLParagraphElement | null = null;
   let formHeading: HTMLHeadingElement | null = null;
   let submitButton: HTMLButtonElement | null = null;
@@ -39,6 +42,9 @@ export function initializeProjects(
     nameInput = document.querySelector<HTMLInputElement>("#project-name");
     contractValueInput = document.querySelector<HTMLInputElement>("#contract-value-input");
     projectStatusInput = document.querySelector<HTMLSelectElement>("#project-status");
+    clientNameInput = document.querySelector<HTMLInputElement>("#client-name");
+    clientEmailInput = document.querySelector<HTMLInputElement>("#client-email");
+    clientCompanyInput = document.querySelector<HTMLInputElement>("#client-company");
     formStatus = document.querySelector<HTMLParagraphElement>("#project-form-status");
     formHeading = document.querySelector<HTMLHeadingElement>("#project-form-heading");
     submitButton = document.querySelector<HTMLButtonElement>("#project-submit");
@@ -61,6 +67,9 @@ export function initializeProjects(
       !nameInput ||
       !contractValueInput ||
       !projectStatusInput ||
+      !clientNameInput ||
+      !clientEmailInput ||
+      !clientCompanyInput ||
       !formHeading ||
       !submitButton ||
       !cancelButton
@@ -72,6 +81,9 @@ export function initializeProjects(
     nameInput.value = project.project_name;
     contractValueInput.value = project.contract_value;
     projectStatusInput.value = project.status;
+    clientNameInput.value = project.client_name ?? "";
+    clientEmailInput.value = project.client_email ?? "";
+    clientCompanyInput.value = project.client_company ?? "";
     formHeading.textContent = "Edit project";
     submitButton.textContent = "Save changes";
     cancelButton.hidden = false;
@@ -198,19 +210,30 @@ export function initializeProjects(
 
     form?.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (!nameInput || !contractValueInput || !projectStatusInput || !formStatus) {
+      if (!nameInput || !contractValueInput || !projectStatusInput || !clientEmailInput || !formStatus) {
         return;
       }
 
       const projectName = nameInput.value.trim();
       const contractValue = contractValueInput.value;
       const statusValue = projectStatusInput.value;
+      const clientName = clientNameInput?.value.trim() || undefined;
+      const clientEmail = clientEmailInput.value.trim();
+      const clientCompany = clientCompanyInput?.value.trim() || undefined;
+
       if (
         !projectName ||
         !contractValue ||
-        !["active", "completed"].includes(statusValue)
+        !["active", "completed"].includes(statusValue) ||
+        !clientEmail
       ) {
-        formStatus.textContent = "Please enter valid project details.";
+        formStatus.textContent = "Please enter valid project details (client email is required).";
+        return;
+      }
+
+      // Basic email validation
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+        formStatus.textContent = "Please enter a valid email address.";
         return;
       }
 
@@ -225,6 +248,9 @@ export function initializeProjects(
             project_name: projectName,
             contract_value: contractValue,
             status: projectStatus,
+            client_name: clientName,
+            client_email: clientEmail,
+            client_company: clientCompany,
           });
           formStatus.textContent = "Project updated successfully!";
         } else {
@@ -232,6 +258,9 @@ export function initializeProjects(
             project_name: projectName,
             contract_value: contractValue,
             status: projectStatus,
+            client_name: clientName,
+            client_email: clientEmail,
+            client_company: clientCompany,
           });
           formStatus.textContent = "Project created successfully!";
         }
