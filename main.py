@@ -55,6 +55,12 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 N8N_INVOICE_WEBHOOK_URL = os.getenv("N8N_INVOICE_WEBHOOK_URL")
 N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET")
+
+# Test mode configuration
+N8N_TEST_MODE = os.getenv("N8N_TEST_MODE", "false").lower() == "true"
+N8N_TEST_EMAIL = os.getenv("N8N_TEST_EMAIL", "test@example.com")
+N8N_TEST_WEBHOOK_URL = os.getenv("N8N_TEST_WEBHOOK_URL")
+
 MAX_WEBHOOK_ATTEMPTS = 5
 
 retry_strategy = Retry(
@@ -921,6 +927,80 @@ def get_webhook_stats():
         "failed_events": result["failed_events"],
         "total_attempts": result["total_attempts"]
     }
+
+
+@app.post("/webhooks/test-invoice-email")
+def test_invoice_email():
+    """
+    Test endpoint to trigger n8n invoice email webhook with a dummy payload.
+    This does NOT create a real invoice or modify any production data.
+    """
+    if not N8N_TEST_MODE:
+        raise HTTPException(
+            status_code=403,
+            detail="Test mode is disabled. Set N8N_TEST_MODE=true to enable this endpoint."
+        )
+
+    if not N8N_TEST_WEBHOOK_URL:
+        raise HTTPException(
+            status_code=500,
+            detail="Test webhook URL (N8N_TEST_WEBHOOK_URL) is not configured."
+        )
+
+    if not N8N_WEBHOOK_SECRET:
+        raise HTTPException(
+            status_code=500,
+            detail="Webhook secret (N8N_WEBHOOK_SECRET) is not configured."
+        )
+
+    # Generate a unique test event ID using high range to avoid collision with production
+    import time
+    test_event_id = 90000 + int(time.time() * 1000) % 100000
+
+    # Create test payload with dummy data
+    test_payload = {
+        "event_id": test_event_id,
+        "invoice_id": test_event_id,
+        "project_id": 99999,
+        "project_name": "Sandbox Construction Project",
+        "client_name": "Test Recipient",
+        "client_email": N8N_TEST_EMAIL,
+        "client_company": "Sandbox Company",
+        "amount": "50000.00",
+        "due_date": "2026-12-31",
+        "amount_paid": "0.00",
+        "test_mode": True,
+        "event_type": "invoice_email_test",
+    }
+
+    try:
+        response = http_session.post(
+            N8N_TEST_WEBHOOK_URL,
+            json=test_payload,
+            headers={
+                "X-Webhook-Secret": N8N_WEBHOOK_SECRET
+            },
+            timeout=10
+        )
+
+        response.raise_for_status()
+
+        logging.info("Test invoice email webhook sent successfully to n8n (event_id: %s)", test_event_id)
+
+        return {
+            "success": True,
+            "message": "Test invoice email webhook sent to n8n",
+            "event_id": test_event_id,
+            "test_mode": True,
+            "payload": test_payload
+        }
+
+    except requests.RequestException as error:
+        logging.error("Failed to send test invoice webhook to n8n: %s", error)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to send test webhook to n8n: {str(error)}"
+        )
 
 
 @app.get("/webhook-stream")

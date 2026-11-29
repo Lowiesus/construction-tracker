@@ -65,3 +65,17 @@ export async function recordPayment(
     "Could not record payment"
   );
 }
+
+export interface TestInvoiceEmailResponse {
+  success: boolean;
+  message: string;
+  event_id: number;
+  test_mode: boolean;
+  payload: Record<string, unknown>;
+}
+
+export async function testInvoiceEmail(): Promise<TestInvoiceEmailResponse> {
+  return requestJson<TestInvoiceEmailResponse>("/webhooks/test-invoice-email", {
+    method: "POST",
+  });
+}

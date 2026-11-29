@@ -461,6 +461,29 @@ export function renderInvoicesPage(): string {
       <p id="invoice-form-status" class="mt-3 text-sm" role="status"></p>
     </div>
 
+    <!-- Test Invoice Email Automation -->
+    <div class="mb-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="mb-1 text-xs font-bold tracking-widest text-amber-700">TEST MODE</p>
+          <h3 class="text-base font-bold text-slate-800">Invoice Email Automation Test</h3>
+          <p class="mt-1 text-sm text-slate-600">
+            Send a test webhook to n8n with dummy data. Does not create a real invoice or send emails to clients.
+          </p>
+        </div>
+        <button
+          id="test-invoice-email"
+          type="button"
+          class="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-100 px-4 py-2.5 text-sm font-bold text-amber-800 shadow-sm transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-wait disabled:opacity-60"
+        >
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span>Test Invoice Email Automation</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Invoice Filters -->
     <div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Invoice filters">
       <button

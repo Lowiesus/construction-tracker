@@ -343,7 +343,7 @@ export function initializeDashboard(
       "projectReportsTableBody"
     ) as HTMLTableSectionElement | null;
     if (!tableBody) {
-      console.error("Project reports table body not found.");
+      // Table body not found - likely not on reports page
       return;
     }
 
@@ -402,6 +402,10 @@ export function initializeDashboard(
     const tableBody = document.getElementById(
       "projectReportsTableBody"
     ) as HTMLTableSectionElement | null;
+    if (!tableBody) {
+      // Table body not found - likely not on reports page
+      return;
+    }
     try {
       const dateRange = dependencies.getDateRange();
       const reports = await getProjectReports(
@@ -411,12 +415,10 @@ export function initializeDashboard(
       renderProjectReports(reports);
     } catch (error) {
       console.error("Failed to load project reports:", error);
-      if (tableBody) {
-        tableBody.innerHTML = `
+      tableBody.innerHTML = `
         <tr>
-          <td colspan="7">Failed to load project reports.</td>
+          <td colspan="8">Failed to load project reports.</td>
         </tr>`;
-      }
     }
   }
 

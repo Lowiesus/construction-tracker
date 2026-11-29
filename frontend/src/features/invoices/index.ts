@@ -3,6 +3,7 @@ import {
   getInvoicePayments,
   getInvoices,
   recordPayment,
+  testInvoiceEmail,
 } from "../../api/invoices";
 import { getProjects } from "../../api/projects";
 import type { DateRange, Invoice, InvoiceFilter, Payment } from "../../types";
@@ -32,6 +33,7 @@ export function initializeInvoices(
   let dueDateInput: HTMLInputElement | null = null;
   let formStatus: HTMLParagraphElement | null = null;
   let submitButton: HTMLButtonElement | null = null;
+  let testButton: HTMLButtonElement | null = null;
   let filterButtons: Record<InvoiceFilter, HTMLButtonElement | null> = {
     all: null,
     unpaid: null,
@@ -48,6 +50,7 @@ export function initializeInvoices(
     dueDateInput = document.querySelector<HTMLInputElement>("#invoice-due-date");
     formStatus = document.querySelector<HTMLParagraphElement>("#invoice-form-status");
     submitButton = document.querySelector<HTMLButtonElement>("#invoice-submit");
+    testButton = document.querySelector<HTMLButtonElement>("#test-invoice-email");
     filterButtons = {
       all: document.querySelector<HTMLButtonElement>("#filter-all"),
       unpaid: document.querySelector<HTMLButtonElement>("#filter-unpaid"),
@@ -230,11 +233,33 @@ export function initializeInvoices(
       placeholder.textContent = "Select a project";
       projectInput.appendChild(placeholder);
 
-      for (const project of projects) {
+      // Filter projects to only include those with valid client emails
+      // (required by backend for invoice creation)
+      const validProjects = projects.filter(
+        (project) => project.client_email && project.client_email.trim() !== ""
+      );
+
+      if (validProjects.length < projects.length) {
+        const skipped = projects.length - validProjects.length;
+        console.info(
+          `Filtered out ${skipped} project(s) without client email (required for invoices)`
+        );
+      }
+
+      for (const project of validProjects) {
         const option = document.createElement("option");
         option.value = String(project.project_id);
         option.textContent = project.project_name;
         projectInput.appendChild(option);
+      }
+
+      if (validProjects.length === 0) {
+        const disabledOption = document.createElement("option");
+        disabledOption.value = "";
+        disabledOption.textContent =
+          "No projects with client email configured";
+        disabledOption.disabled = true;
+        projectInput.appendChild(disabledOption);
       }
     } catch (error) {
       console.error("Could not load project options:", error);
@@ -353,10 +378,47 @@ export function initializeInvoices(
           dependencies.loadProjectReports(),
         ]);
       } catch (error) {
-        formStatus.textContent = "Could not create invoice. Check the API.";
+        const errorMessage =
+          error instanceof Error ? error.message : "Unknown error";
+        if (errorMessage.includes("client email")) {
+          formStatus.textContent =
+            "Selected project has no client email configured. Please add a client email to the project first.";
+        } else {
+          formStatus.textContent = "Could not create invoice. Check the API.";
+        }
         console.error("Invoice creation failed:", error);
       } finally {
         if (submitButton) submitButton.disabled = false;
+      }
+    });
+
+    // Test Invoice Email Automation button handler
+    testButton?.addEventListener("click", async () => {
+      if (!testButton || !formStatus) return;
+
+      testButton.disabled = true;
+      testButton.textContent = "Sending test...";
+      formStatus.textContent = "Sending test webhook to n8n...";
+      formStatus.classList.remove("text-rose-700");
+      formStatus.classList.add("text-emerald-700");
+
+      try {
+        const response = await testInvoiceEmail();
+        formStatus.textContent = `✓ Test webhook sent successfully! Event ID: ${response.event_id}`;
+        formStatus.classList.remove("text-emerald-700");
+        formStatus.classList.add("text-emerald-700");
+        console.info("Test invoice email response:", response);
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error";
+        formStatus.textContent = `✗ Test failed: ${errorMessage}`;
+        formStatus.classList.remove("text-emerald-700");
+        formStatus.classList.add("text-rose-700");
+        console.error("Test invoice email failed:", error);
+      } finally {
+        if (testButton) {
+          testButton.disabled = false;
+          testButton.textContent = "Test Invoice Email Automation";
+        }
       }
     });
 

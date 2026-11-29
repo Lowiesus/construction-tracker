@@ -78,7 +78,7 @@ export function initializeCompliance(): ComplianceFeature {
       !webhookFailed ||
       !webhookAttempts
     ) {
-      console.error("Webhook monitoring elements not found.");
+      // Elements not found - likely not on dashboard or webhooks page
       return;
     }
 
